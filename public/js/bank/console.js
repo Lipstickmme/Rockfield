@@ -1375,6 +1375,9 @@
     set('routingNumber', s.routingNumber);
     set('supportEmail', s.supportEmail);
     set('supportHours', s.supportHours);
+    set('supportPhone', s.supportPhone);
+    set('fraudPhone', s.fraudPhone);
+    set('internationalPhone', s.internationalPhone);
     set('mailingAddress', s.mailingAddress);
     set('announcement', s.announcement);
     set('announcementLevel', s.announcementLevel);

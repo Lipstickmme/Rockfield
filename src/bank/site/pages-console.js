@@ -483,6 +483,11 @@ const content = `
                 <div class="rf-card-body">
                   <p class="rf-small rf-muted" style="margin:0 0 16px">Printed on the public site, quoted in every alert email, and given out as the beneficiary bank on an incoming wire. Nothing here ships with a value and nothing is invented for you: anything left blank is left off the page rather than shown empty.</p>
                   <div class="rf-field"><label for="st-hours">Opening hours</label><input class="rf-input" id="st-hours" name="supportHours" placeholder="Monday to Friday, 8:00am to 9:00pm ET" /></div>
+                  <div class="rf-row">
+                    <div class="rf-field"><label for="st-phone">Telephone</label><input class="rf-input" id="st-phone" name="supportPhone" placeholder="+1 (620) 582-4212" /><div class="hint">Published on the site and spoken in alerts. Leave blank and the bank publishes no number. This is the number the automated line answers on.</div></div>
+                    <div class="rf-field"><label for="st-fraud">Fraud line</label><input class="rf-input" id="st-fraud" name="fraudPhone" placeholder="Leave blank to use the main number" /></div>
+                  </div>
+                  <div class="rf-field"><label for="st-international">From abroad</label><input class="rf-input" id="st-international" name="internationalPhone" placeholder="A number reachable from outside the US" /></div>
                   <div class="rf-field"><label for="st-address">Mailing address</label><input class="rf-input" id="st-address" name="mailingAddress" placeholder="One line, as it would be written on an envelope" /><div class="hint">Also the beneficiary bank address on an incoming wire.</div></div>
                 </div>
               </section>

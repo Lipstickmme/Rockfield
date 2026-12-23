@@ -584,7 +584,13 @@ async function ensureSeed(options = {}) {
 
   await db.settings.insert({
     id: 'global',
-    values: { ...DEFAULT_SETTINGS },
+    values: {
+      ...DEFAULT_SETTINGS,
+      // A deployment that has a telephone number can say so in its environment
+      // rather than having somebody open the console to type it. Blank without
+      // it, as before, and the console overrides either way.
+      supportPhone: String(process.env.BANK_SUPPORT_PHONE || '').trim() || DEFAULT_SETTINGS.supportPhone,
+    },
     updated_at: nowIso(),
   });
 

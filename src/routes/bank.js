@@ -61,6 +61,11 @@ router.get('/config', asyncHandler(async (req, res) => {
       email: cfg.supportEmail || BANK.email,
       address: cfg.mailingAddress || '',
       hours: cfg.supportHours || '',
+      // Blank until an operator sets one, so a page can leave the row out
+      // rather than print a label with nothing after it.
+      phone: cfg.supportPhone || '',
+      fraudPhone: cfg.fraudPhone || '',
+      internationalPhone: cfg.internationalPhone || '',
       fdicCert: BANK.fdicCert,
       nmls: BANK.nmls,
       established: BANK.established,

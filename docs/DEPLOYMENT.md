@@ -405,6 +405,65 @@ Email and webhook are independent; configure either or both.
 
 ---
 
+## Step 9b: The automated telephone line (Telnyx)
+
+Optional. With it, a customer rings the bank's number, keys in their account
+number and their date of birth, and is read the balance of that account.
+
+**What the line will and will not do.** It reads a balance out and nothing
+else. It never names the customer, never says which half of an answer was
+wrong, and takes three tries before ending the call. A run of wrong answers
+sets both the calling number and the account number aside for half an hour, so
+hanging up and ringing back does not buy more guesses. Every balance it reads
+out writes an activity row and emails the customer to say it happened - the
+same treatment as a sign-in from a new device, because it is the same kind of
+event.
+
+**It is knowledge-based verification, and that is all it is.** An account
+number and a date of birth are not secrets in the way a password is. This is
+how telephone banking has always worked and it is a reasonable thing to offer,
+but set the expectation accordingly: it is a convenience for reading a balance,
+and nothing else should ever be put behind it.
+
+1. In the Telnyx portal, buy a number and create a **TeXML Application**.
+
+2. Point the application's webhook at:
+
+```
+https://<your-domain>/api/telnyx/voice
+```
+
+   Leave the method as POST. Form-encoded and JSON both work.
+
+3. Assign the number to that application.
+
+4. Copy the application's **public key** (Ed25519, shown on its own page) into
+   the Vercel environment as `TELNYX_PUBLIC_KEY`, and redeploy.
+
+   **Without that key the line is closed** and every request is refused with
+   `401 invalid_signature`. This is deliberate: an endpoint that answers
+   anything posted at it is a balance oracle anybody can sit and grind, and the
+   signature is what makes "a call" mean a call Telnyx actually received.
+
+5. Publish the number. Either set `BANK_SUPPORT_PHONE` in the environment, or
+   open the staff console at `/admin`, go to **Settings**, and fill in
+   **Telephone** under *How to reach us*. It then appears in the site footer,
+   on the support page, and in the sentences alert emails are built from.
+   Leave it blank and the bank publishes no number, which is how it ran before.
+
+6. Ring it. You should hear the bank name, then a request for a ten-digit
+   account number.
+
+`BANK_ENCRYPTION_KEY` has to be set too (Step 6). A call is carried from one
+webhook to the next in the action URL, sealed under that key; without it the
+line answers that it is unavailable rather than holding a call in the clear.
+
+To try it from a laptop, set `TELNYX_VOICE_ALLOW_UNSIGNED=1` locally - it
+refuses to work anywhere that looks deployed - and post to the endpoint with
+curl. `npm run test:voice` exercises the whole thing with a real signature.
+
+---
+
 ## Step 10: Test it
 
 On your live URL:

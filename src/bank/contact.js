@@ -34,13 +34,14 @@ function current() {
   // in first.
   if (!settings.snapshot.warm()) settings.get().catch(() => {});
   const cfg = settings.snapshot();
-  // The bank publishes no telephone number: email and secure messages are the
-  // ways in. Blank here even if one is still stored from before, so neither a
-  // page nor an email can print one.
+  // A number is published when an operator has set one at the console, and not
+  // otherwise. The bank shipped without one for a long time and every caller
+  // below still has to survive that, so nothing here invents a value: an unset
+  // number comes back as '' and the sentence around it changes shape.
   return {
-    phone: '',
-    fraudPhone: '',
-    internationalPhone: '',
+    phone: str(cfg.supportPhone),
+    fraudPhone: str(cfg.fraudPhone),
+    internationalPhone: str(cfg.internationalPhone),
     address: str(cfg.mailingAddress),
     hours: str(cfg.supportHours),
     email: str(cfg.supportEmail),
@@ -63,13 +64,16 @@ const telHref = (value) => `tel:${str(value).replace(/[^+\d]/g, '')}`;
  * wherever it lands: "If this was not you, <callFraud()> immediately."
  */
 function callFraud() {
-  const { email } = current();
+  const { fraudPhone, phone, email } = current();
+  const number = fraudPhone || phone;
+  if (number) return `call us on ${number}`;
   return email ? `email us at ${email}` : 'contact us';
 }
 
 /** The same for the general support line. */
 function callSupport() {
-  const { email } = current();
+  const { phone, email } = current();
+  if (phone) return `call us on ${phone}`;
   return email ? `email us at ${email}` : 'contact us';
 }
 
@@ -80,8 +84,9 @@ function callSupport() {
  * than printing a label with nothing after it.
  */
 function supportLine(label = 'Questions') {
-  const { email } = current();
-  return email ? `${label}: ${email}` : '';
+  const { phone, email } = current();
+  const parts = [phone, email].filter(Boolean);
+  return parts.length ? `${label}: ${parts.join(' or ')}` : '';
 }
 
 /**

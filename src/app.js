@@ -35,6 +35,12 @@ app.disable('x-powered-by');
 // marketing page does.
 app.use('/api/bank', require('./routes/bank'));
 
+// The telephone line. Signed by Telnyx, so it has to be ahead of the site's
+// body parsers: the signature is over the exact bytes received, and a parser
+// that does not keep them leaves nothing to check it against. Its own router
+// parses and rate limits it.
+app.use('/api/telnyx', require('./routes/voice'));
+
 // Body parsing (built-in, no extra deps).
 // `verify` stashes the exact bytes so webhook signatures can be checked.
 app.use(express.json({ limit: '1mb', verify: (req, res, buf) => { req.rawBody = buf; } }));

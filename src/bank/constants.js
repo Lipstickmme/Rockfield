@@ -266,6 +266,10 @@ const SECURITY_QUESTIONS = [
 const ALERT_TYPES = [
   { id: 'login_new_device', group: 'Security', label: 'Sign-in from a new device', default: true, locked: true },
   { id: 'password_changed', group: 'Security', label: 'Password or security settings changed', default: true, locked: true },
+  // Locked, like the other two: a balance given out over the telephone is a
+  // disclosure the customer has to be able to see, whatever else they have
+  // switched off.
+  { id: 'phone_balance', group: 'Security', label: 'Balance read out on the telephone line', default: true, locked: true },
   { id: 'profile_changed', group: 'Security', label: 'Profile or contact details changed', default: true },
   { id: 'transfer_submitted', group: 'Money movement', label: 'Transfer submitted', default: true },
   { id: 'transfer_completed', group: 'Money movement', label: 'Transfer completed', default: true },

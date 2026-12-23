@@ -656,6 +656,10 @@ function marketingFooter() {
           <a href="/support">Help centre</a>
           <a href="/security-center">Security centre</a>
           <a href="mailto:${BANK.email}">${BANK.email}</a>
+          <!-- The telephone line, when an operator has set a number at the
+               console. core.js fills it in and unhides the row; a bank with no
+               number published simply has no row here. -->
+          <a data-site-row="phone" data-site="phone" hidden></a>
         </div>
         <div>
           <h5>Legal</h5>

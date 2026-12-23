@@ -754,15 +754,27 @@ const dollars = (cents) => (cents / 100).toFixed(2);
       assert.ok(!('investUnlockCode' in unlocked.body.settings), 'the code itself is never stored');
       ok('settings: investments stay off until the unlock code is given');
 
-      // The bank publishes no telephone number, even one stored before.
-      await require(path.join(ROOT, 'src/bank/settings')).save({ supportPhone: '1-800-555-0142', fraudPhone: '1-800-555-0199', internationalPhone: '+1 614 555 0100' });
-      const cfgNow = (await client(base).get('/api/bank/config')).body.bank;
-      assert.ok(!cfgNow.phone && !cfgNow.fraudPhone && !cfgNow.internationalPhone, 'no number reaches the pages');
-      const siteNow = (await client(base).get('/api/site')).body;
-      assert.ok(!JSON.stringify(siteNow).includes('555-01'), 'nor the public site');
+      // A telephone number is published once an operator has set one, and not
+      // before: the bank ran without one for a long time and every sentence
+      // built around it still has to read as English when there is none.
+      const settingsNow = require(path.join(ROOT, 'src/bank/settings'));
       const contact_ = require(path.join(ROOT, 'src/bank/contact'));
-      assert.ok(!/555/.test(contact_.callFraud()) && /@/.test(contact_.callFraud()), 'emails point at the support address instead');
-      ok('settings: no telephone number is published, even one stored before');
+
+      await settingsNow.save({ supportPhone: '', fraudPhone: '', internationalPhone: '' });
+      const cfgBlank = (await client(base).get('/api/bank/config')).body.bank;
+      assert.ok(!cfgBlank.phone && !cfgBlank.fraudPhone, 'a number nobody has set is blank, not invented');
+      assert.ok(/@/.test(contact_.callFraud()), 'and the sentence falls back to the support address');
+
+      await settingsNow.save({ supportPhone: '1-800-555-0142', fraudPhone: '1-800-555-0199', internationalPhone: '+1 614 555 0100' });
+      const cfgNow = (await client(base).get('/api/bank/config')).body.bank;
+      assert.strictEqual(cfgNow.phone, '1-800-555-0142', 'the number set at the console reaches the pages');
+      assert.strictEqual(cfgNow.fraudPhone, '1-800-555-0199');
+      const siteNow = (await client(base).get('/api/site')).body;
+      assert.strictEqual(siteNow.phone, '1-800-555-0142', 'and the public site');
+      assert.match(contact_.callFraud(), /1-800-555-0199/, 'the fraud line is offered where there is one');
+      assert.match(contact_.callSupport(), /1-800-555-0142/);
+      await settingsNow.save({ supportPhone: '', fraudPhone: '', internationalPhone: '' });
+      ok('settings: a telephone number is published once set, and not before');
 
       // Names saved before the renames read as today's default; a chosen one stands.
       const settingsLib = require(path.join(ROOT, 'src/bank/settings'));

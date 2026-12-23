@@ -215,6 +215,19 @@ GET    /me | PATCH /me | /me/documents | /me/security | /me/activity
   POST /desk/chats/:id/reply | /desk/mail/:id/reply
 ```
 
+```
+/api/telnyx/voice               the automated telephone line
+  POST                          Telnyx TeXML: account number, date of birth, balance
+```
+
+The line answers on the number set at the console under Settings. A caller
+keys in their ten-digit account number and their date of birth and is read the
+balance of that account, in words. Three tries a call; a run of wrong answers
+sets the calling number, and the account number, aside for half an hour. Every
+request must carry a valid Telnyx Ed25519 signature (`TELNYX_PUBLIC_KEY`) or
+it is refused, and every balance read out leaves an activity row and an alert
+to the customer. See `docs/DEPLOYMENT.md` for the Telnyx side of the wiring.
+
 The website side of the API (`/api/contact`, `/api/chat`, `/api/careers`,
 `/api/applications`, `/api/emails`) is unchanged from the template. What it
 collects is read and answered in the staff console's **Client services**
