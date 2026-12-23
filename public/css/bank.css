@@ -1538,7 +1538,18 @@ a.rf-auth-brand {
 .rf-site .rf-marketing-nav .rf-btn.ghost { --btn-face: transparent; --btn-edge: rgba(255, 255, 255, .45); --btn-ink: #fff; }
 .rf-site .rf-marketing-nav .rf-btn.ghost:hover { --btn-face: rgba(255, 255, 255, .1); --btn-edge: #fff; }
 .rf-site .rf-marketing-nav .rf-btn:not(.ghost) { --btn-face: #fff; --btn-edge: #fff; --btn-ink: var(--rf-navy); }
-.rf-site .rf-marketing-nav .rf-btn:not(.ghost):hover { --btn-face: #eef2f7; }
+/* The white nav button on hover.
+   It needs every :not() the generic site hover above carries, or that rule -
+   .rf-site .rf-btn:not(.ghost):not(.glass):not(.link):not(.light):hover -
+   wins on specificity, darkens the face to navy and leaves the ink navy too:
+   navy text on a navy button, which is to say an invisible one. Setting the
+   ink here as well as the face is the actual fix; the matching :not()s are
+   what let it apply at all. */
+.rf-site .rf-marketing-nav .rf-btn:not(.ghost):not(.glass):not(.link):not(.light):hover {
+  --btn-face: var(--rf-navy-2);
+  --btn-edge: var(--rf-navy-2);
+  --btn-ink: #fff;
+}
 @media (max-width: 620px) { .rf-nav-logo { height: 48px; } .rf-site .rf-marketing-nav .inner { padding: 12px 0; } }
 
 /* ---- heroes: photographs under the logo's navy ---- */
@@ -2418,3 +2429,31 @@ html:not(.rf-invest-on) .rf-app [data-tab="investments"],
 html:not(.rf-invest-on) .rf-app [data-panel="investments"],
 html:not(.rf-invest-on) .rf-app [data-stat-invested],
 html:not(.rf-invest-on) .rf-app .rf-invest-only { display: none !important; }
+
+/* ---------------------------------------------------------------------------
+   Show the password
+
+   The wrapper is created by /js/password-reveal.js around every password box,
+   so these rules have to work wherever one appears: the sign-in card, the
+   staff gate, registration, the settings forms, a console field. The input
+   keeps its own width and the eye sits inside its right-hand padding.
+--------------------------------------------------------------------------- */
+.rf-reveal-wrap { position: relative; display: block; }
+.rf-reveal-wrap > .rf-input,
+.rf-reveal-wrap > input { padding-right: 44px; }
+
+.rf-reveal {
+  position: absolute; top: 0; right: 0;
+  width: 42px; height: 100%;
+  display: inline-flex; align-items: center; justify-content: center;
+  padding: 0; margin: 0;
+  border: 0; border-radius: 0 6px 6px 0;
+  background: none;
+  color: var(--rf-ink-3, #6b7786);
+  cursor: pointer;
+  transition: color .16s var(--rf-ease, ease);
+}
+.rf-reveal svg { width: 18px; height: 18px; display: block; }
+.rf-reveal:hover { color: var(--rf-navy, #12477f); }
+.rf-reveal:focus-visible { outline: 2px solid var(--rf-brass, #b8914a); outline-offset: -2px; }
+@media (prefers-reduced-motion: reduce) { .rf-reveal { transition: none; } }

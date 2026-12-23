@@ -1181,6 +1181,23 @@ async function withApp(env, fn) {
     // other signed-in page still does.
     assert.ok(!admin.includes("location.replace('/signin"), '/admin must not redirect to /signin');
     assert.ok(signin.includes("location.replace('/signin"), 'the rest of the app still redirects');
+
+    /* ---- 19. every password box on the site can be revealed ---- */
+    // The eye is added by one script rather than built into each of the dozen
+    // forms with a password in it, so the thing that can rot is a new page
+    // forgetting to load that script. This is the check for exactly that.
+    {
+      const built = fsp.readdirSync(ROOT + '/public').filter((f) => f.endsWith('.html'));
+      const withPassword = built.filter((f) => (
+        fsp.readFileSync(`${ROOT}/public/${f}`, 'utf8').includes('type="password"')
+      ));
+      assert.ok(withPassword.length >= 5, `expected several pages with a password box, saw ${withPassword.length}`);
+      const missing = withPassword.filter((f) => (
+        !fsp.readFileSync(`${ROOT}/public/${f}`, 'utf8').includes('/js/password-reveal.js')
+      ));
+      assert.deepStrictEqual(missing, [], 'every page with a password box must load /js/password-reveal.js');
+      console.log(`  ok  all ${withPassword.length} pages with a password box can reveal it`);
+    }
     assert.ok(admin.includes("rf-nosession"), 'the card is raised before the first paint');
     console.log('  ok  /admin shows a staff sign-in card instead of sending anyone to /signin');
   }

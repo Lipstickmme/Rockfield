@@ -540,7 +540,7 @@ ${tabbar(active, staff)}
   <div class="rf-toasts" id="rf-toasts"></div>`,
     scripts([
       '/js/bankname.js', '/js/bank/core.js', '/js/asset-logos.js', '/js/assets.js', '/js/ticker.js',
-      '/js/bank/app-motion.js',
+      '/js/bank/app-motion.js', '/js/password-reveal.js',
       // The gate's card is the sign-in page's form, so it is the sign-in
       // page's script that works it.
       ...(gate ? ['/js/bank/signin.js'] : []),
@@ -591,7 +591,7 @@ ${content}
     </section>
   </div>
   <div class="rf-toasts" id="rf-toasts"></div>`,
-    scripts(['/js/bankname.js', '/js/bank/core.js', '/js/bank/app-motion.js', ...extraScripts]),
+    scripts(['/js/bankname.js', '/js/bank/core.js', '/js/bank/app-motion.js', '/js/password-reveal.js', ...extraScripts]),
   ].join('\n');
 }
 
@@ -699,7 +699,7 @@ function marketingPage({ title, description, active, content, extraScripts = [],
     marketingFooter(),
     chatWidget(),
     `  <div class="rf-toasts" id="rf-toasts"></div>`,
-    scripts(['/js/bankname.js', '/js/main.js', '/js/motion.js', '/js/asset-logos.js', '/js/assets.js', '/js/ticker.js', '/js/supabase-lite.js', '/js/chat.js', ...extraScripts]),
+    scripts(['/js/bankname.js', '/js/main.js', '/js/motion.js', '/js/asset-logos.js', '/js/assets.js', '/js/ticker.js', '/js/supabase-lite.js', '/js/chat.js', '/js/password-reveal.js', ...extraScripts]),
   ].join('\n');
 }
 

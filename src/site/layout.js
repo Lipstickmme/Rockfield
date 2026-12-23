@@ -181,7 +181,9 @@ function scripts(list) {
 function page(opts) {
   const { active = '', bodyClass = '', content = '', extraScripts = [], bare = false } = opts;
   if (bare) {
-    return [head(opts), `<body class="${bodyClass}">`, content, scripts(extraScripts)].join('\n');
+    // No site furniture, but a bare page can still hold a password box - the
+    // desk's sign-in is one - so the reveal script comes along regardless.
+    return [head(opts), `<body class="${bodyClass}">`, content, scripts(['/js/password-reveal.js', ...extraScripts])].join('\n');
   }
   return [
     head(opts),
@@ -191,7 +193,7 @@ function page(opts) {
     content,
     footer(),
     chatWidget(),
-    scripts(['/js/bankname.js', '/js/main.js', '/js/supabase-lite.js', '/js/chat.js', ...extraScripts]),
+    scripts(['/js/bankname.js', '/js/main.js', '/js/supabase-lite.js', '/js/chat.js', '/js/password-reveal.js', ...extraScripts]),
   ].join('\n');
 }
 

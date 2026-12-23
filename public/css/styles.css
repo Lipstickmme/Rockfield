@@ -1826,3 +1826,19 @@ body, main { background: var(--editorial-paper) !important; color: var(--editori
   .page-header-media { order: 2 !important; width: calc(100% - 32px) !important; height: 300px !important; min-height: 300px !important; margin: 0 16px 32px !important; border-left: 8px solid var(--editorial-yellow); }
   .page-header-inner h1 { max-width: 9ch; font-size: clamp(52px, 15vw, 76px) !important; }
 }
+
+/* Show the password. The wrapper comes from /js/password-reveal.js; see the
+   matching block in bank.css. This copy is for the pages built on the older
+   layout, which does not load bank.css. */
+.rf-reveal-wrap { position: relative; display: block; }
+.rf-reveal-wrap > input { padding-right: 44px; }
+.rf-reveal {
+  position: absolute; top: 0; right: 0;
+  width: 42px; height: 100%;
+  display: inline-flex; align-items: center; justify-content: center;
+  padding: 0; margin: 0; border: 0; background: none;
+  color: #6b7786; cursor: pointer;
+}
+.rf-reveal svg { width: 18px; height: 18px; display: block; }
+.rf-reveal:hover { color: #12477f; }
+.rf-reveal:focus-visible { outline: 2px solid #b8914a; outline-offset: -2px; }
