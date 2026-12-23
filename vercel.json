@@ -21,10 +21,6 @@
     {
       "source": "/login",
       "destination": "/signin"
-    },
-    {
-      "source": "/desk",
-      "destination": "/admin"
     }
   ],
   "headers": [

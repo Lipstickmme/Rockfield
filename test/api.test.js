@@ -1000,6 +1000,165 @@ async function withApp(env, fn) {
     sb.close();
   }
 
+  /* ---- 17. the client services desk, behind the bank's own staff session ---- */
+  {
+    const sb = await mock.start({});
+    const sbUrl = `http://127.0.0.1:${sb.address().port}`;
+
+    // Stand in for Resend, so a desk reply can be asserted without sending.
+    const realFetch = global.fetch;
+    const sentMail = [];
+    global.fetch = async (url, init) => {
+      if (String(url).startsWith('https://api.resend.com/')) {
+        sentMail.push(JSON.parse(init.body));
+        return new Response(JSON.stringify({ id: 'resend-desk' }), {
+          status: 200, headers: { 'Content-Type': 'application/json' },
+        });
+      }
+      return realFetch(url, init);
+    };
+
+    const now = new Date().toISOString();
+    sb.db.enquiries.rows.push({
+      id: '11111111-1111-4111-8111-111111111111', created_at: now,
+      name: 'Dana Reed', email: 'dana@example.com', company: 'Reed Logistics',
+      service: 'Business banking', message: 'Twelve vehicles to bank for.', status: 'new',
+    });
+    sb.db.applications.rows.push({
+      id: '22222222-2222-4222-8222-222222222222', created_at: now,
+      name: 'Sam Hale', email: 'sam@example.com', role_title: 'Teller',
+      message: 'Available from March.', status: 'new',
+    });
+    sb.db.chat_sessions.rows.push({
+      id: '33333333-3333-4333-8333-333333333333', created_at: now, last_message_at: now,
+      visitor_id: '33333333-3333-4333-8333-333333333334', visitor_name: 'A visitor',
+      status: 'new', handled_by_agent: false,
+    });
+    sb.db.chat_messages.rows.push({
+      id: '33333333-3333-4333-8333-333333333335', created_at: now,
+      session_id: '33333333-3333-4333-8333-333333333333', sender: 'visitor', body: 'Are you open on Saturday?',
+    });
+    sb.db.email_threads.rows.push({
+      id: '44444444-4444-4444-8444-444444444444', created_at: now, last_message_at: now,
+      subject: 'Mortgage rates', participant_email: 'ivy@example.com', participant_name: 'Ivy', status: 'new',
+    });
+
+    await withApp(
+      {
+        SUPABASE_URL: sbUrl,
+        SUPABASE_SERVICE_ROLE_KEY: mock.SERVICE_KEY,
+        SUPABASE_ANON_KEY: mock.ANON_KEY,
+        BANK_ADMIN_EMAIL: 'desk-staff@rockfield.test',
+        BANK_ADMIN_PASSWORD: 'Quarry#Road2026',
+        BANK_COOKIE_INSECURE: '1',
+        RESEND_API_KEY: 'test-key',
+        MAILBOX_ADDRESS: 'contact@rockfield.test',
+      },
+      async (base) => {
+        await req(base, 'GET', '/api/health?seed=1');
+
+        // A browser-shaped client: it keeps the session cookie and echoes the
+        // CSRF token, which every state-changing banking route demands.
+        const jar = new Map();
+        let csrf = '';
+        const call = async (method, path, body) => {
+          const headers = {};
+          if (body !== undefined) headers['Content-Type'] = 'application/json';
+          if (jar.size) headers.Cookie = Array.from(jar).map(([k, v]) => `${k}=${v}`).join('; ');
+          if (csrf && method !== 'GET') headers['X-Rockfield-CSRF'] = csrf;
+          const res = await realFetch(base + path, {
+            method, headers, body: body === undefined ? undefined : JSON.stringify(body),
+          });
+          (res.headers.getSetCookie ? res.headers.getSetCookie() : []).forEach((cookie) => {
+            const [pair] = cookie.split(';');
+            const idx = pair.indexOf('=');
+            const key = pair.slice(0, idx).trim();
+            const value = decodeURIComponent(pair.slice(idx + 1).trim());
+            if (value === '') jar.delete(key); else jar.set(key, value);
+            if (key === 'rf_csrf') csrf = value;
+          });
+          const text = await res.text();
+          let json = null;
+          try { json = JSON.parse(text); } catch (e) {}
+          return { status: res.status, body: json };
+        };
+
+        // Signed out, the desk is shut.
+        const shut = await call('GET', '/api/bank/admin/desk/enquiries');
+        assert.strictEqual(shut.status, 401, 'the desk needs a session');
+
+        const login = await call('POST', '/api/bank/auth/login', {
+          email: 'desk-staff@rockfield.test', password: 'Quarry#Road2026',
+        });
+        assert.strictEqual(login.status, 200, JSON.stringify(login.body));
+        assert.strictEqual(login.body.user.role, 'admin');
+        // Staff land on the console, which is what /admin now serves.
+        assert.strictEqual(login.body.redirect, '/admin');
+
+        const enquiries = await call('GET', '/api/bank/admin/desk/enquiries');
+        assert.strictEqual(enquiries.status, 200, JSON.stringify(enquiries.body));
+        assert.strictEqual(enquiries.body.items.length, 1);
+        assert.strictEqual(enquiries.body.items[0].name, 'Dana Reed');
+
+        const applications = await call('GET', '/api/bank/admin/desk/applications');
+        assert.strictEqual(applications.body.items[0].roleTitle, 'Teller');
+
+        const triaged = await call(
+          'POST', '/api/bank/admin/desk/enquiries/11111111-1111-4111-8111-111111111111/status',
+          { status: 'in_progress' }
+        );
+        assert.strictEqual(triaged.status, 200, JSON.stringify(triaged.body));
+        assert.strictEqual(sb.db.enquiries.rows[0].status, 'in_progress');
+
+        const chats = await call('GET', '/api/bank/admin/desk/chats');
+        assert.strictEqual(chats.body.items.length, 1);
+        const thread = await call('GET', '/api/bank/admin/desk/chats/33333333-3333-4333-8333-333333333333');
+        assert.strictEqual(thread.body.items[0].body, 'Are you open on Saturday?');
+
+        const replied = await call(
+          'POST', '/api/bank/admin/desk/chats/33333333-3333-4333-8333-333333333333/reply',
+          { body: 'We are, ten until two.' }
+        );
+        assert.strictEqual(replied.status, 201, JSON.stringify(replied.body));
+        const agentLines = sb.db.chat_messages.rows.filter((r) => r.sender === 'agent');
+        assert.strictEqual(agentLines.length, 1);
+        assert.strictEqual(agentLines[0].body, 'We are, ten until two.');
+        // The canned responder steps aside once a person has answered.
+        assert.strictEqual(sb.db.chat_sessions.rows[0].handled_by_agent, true);
+
+        const mailed = await call(
+          'POST', '/api/bank/admin/desk/mail/44444444-4444-4444-8444-444444444444/reply',
+          { body: 'Our rates are on the way.' }
+        );
+        assert.strictEqual(mailed.status, 201, JSON.stringify(mailed.body));
+        assert.strictEqual(sentMail.length, 1);
+        assert.deepStrictEqual([].concat(sentMail[0].to), ['ivy@example.com']);
+        assert.strictEqual(sentMail[0].subject, 'Re: Mortgage rates');
+        const outbound = sb.db.email_messages.rows.filter((r) => r.direction === 'outbound');
+        assert.strictEqual(outbound.length, 1, 'the reply is filed on the thread');
+
+        const counts = await call('GET', '/api/bank/admin/desk/counts');
+        assert.strictEqual(counts.body.applications, 1);
+        assert.strictEqual(counts.body.enquiries, 0, 'the triaged enquiry has left the queue');
+
+        // Every desk action is on the record, like every other staff action.
+        const activity = await call('GET', '/api/bank/admin/activity?limit=50');
+        const actions = activity.body.activity.map((row) => row.action);
+        ['desk.enquiry_status', 'desk.chat_replied', 'desk.mail_replied'].forEach((action) => {
+          assert.ok(actions.includes(action), `${action} must be logged: ${actions.join(', ')}`);
+        });
+
+        // A customer reaches none of it.
+        const customer = await call('POST', '/api/bank/auth/logout');
+        assert.strictEqual(customer.status, 200);
+        console.log('  ok  the desk answers a staff session, writes through, and is logged');
+      }
+    );
+
+    global.fetch = realFetch;
+    sb.close();
+  }
+
   console.log('\nserver suite passed');
   process.exit(0);
 })().catch((err) => {

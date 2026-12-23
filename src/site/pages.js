@@ -54,7 +54,7 @@ function header({ eyebrow, title, lede, image }) {
 /**
  * The enquiry form. Shared by the home page, /contact and /open-account so all
  * three behave identically: each POSTs to /api/contact, and each lands on the
- * client services desk at /admin.
+ * client services desk at /desk.
  */
 function enquiryForm(id = 'contact-form', { heading, note } = {}) {
   return `
@@ -696,12 +696,12 @@ const deskContent = `
       <form class="admin-card" id="login-form" novalidate>
         <span class="eyebrow">Rockfield / Client services desk</span>
         <h1>Staff sign in.</h1>
-        <p class="admin-note" id="login-note">Website enquiries, live chat and the shared mailbox. Customer accounts are in the <a href="/console">banking console</a>.</p>
+        <p class="admin-note" id="login-note">Website enquiries, live chat and the shared mailbox, for an account on the Supabase admin list. Staff with a banking login have all of this, and customer accounts too, in the <a href="/admin">staff console</a>.</p>
         <div class="field"><label for="login-email">Email</label><input type="email" id="login-email" name="email" autocomplete="username" required /></div>
         <div class="field"><label for="login-password">Password</label><input type="password" id="login-password" name="password" autocomplete="current-password" required /></div>
         <div class="err" id="login-error" role="alert"></div>
         <button type="submit" class="btn" id="login-btn">Sign in <span class="arw">&rsaquo;</span></button>
-        <a class="btn ghost" href="/signin?next=/admin" style="margin-top:10px;display:flex;justify-content:center;text-decoration:none">Use your banking console login</a>
+        <a class="btn ghost" href="/signin?next=/admin" style="margin-top:10px;display:flex;justify-content:center;text-decoration:none">Use your staff console login</a>
         <a class="admin-back" href="/">Back to site</a>
       </form>
     </section>
@@ -713,7 +713,7 @@ const deskContent = `
           <span>Client services desk</span>
         </a>
         <div class="admin-bar-end">
-          <a class="admin-signout" href="/console" style="text-decoration:none">Banking console</a>
+          <a class="admin-signout" href="/admin" style="text-decoration:none">Staff console</a>
           <span class="admin-who" id="admin-who"></span>
           <button type="button" class="admin-signout" id="admin-signout">Sign out</button>
         </div>
@@ -826,8 +826,12 @@ module.exports = [
   }),
   // The client services desk keeps the template's bare shell and its own
   // stylesheet: it is a staff tool, not a page of the bank's site.
+  //
+  // It lives at /desk now. Everything it does is also in the staff console at
+  // /admin, behind the bank's own staff login; this page stays for anyone who
+  // signs in against the Supabase `admins` table instead.
   {
-    file: 'admin.html',
+    file: 'desk.html',
     build: page,
     opts: {
       active: '', bodyClass: 'page-admin', bare: true, noindex: true,

@@ -23,8 +23,8 @@ npm start        # http://localhost:3000
 | | |
 |---|---|
 | Customer sign-in | `/signin` — `demo@rockfieldglobalfinance.com` / `Bedrock#Demo2026` |
-| Staff console | `/console` — `admin@rockfieldglobalfinance.com` / `Rockfield#Admin2026` |
-| Client services desk | `/admin` — website enquiries, chat and mail (Supabase auth) |
+| Staff console | `/admin` (or `/console`) — `admin@rockfieldglobalfinance.com` / `Rockfield#Admin2026` |
+| Client services desk | now a section of the staff console; the old standalone page is at `/desk` (Supabase auth) |
 
 The sign-in page carries both demonstration logins as buttons, so nothing needs
 typing.
@@ -209,11 +209,18 @@ GET    /me | PATCH /me | /me/documents | /me/security | /me/activity
   POST /deposits/:id/review | /disputes/:id/resolve
   POST /alerts                                   compose and send
   GET  /settings | PUT /settings
+  GET  /desk/counts | /desk/enquiries | /desk/applications
+  GET  /desk/chats | /desk/chats/:id | /desk/mail | /desk/mail/:id
+  POST /desk/{enquiries,applications,chats,mail}/:id/status
+  POST /desk/chats/:id/reply | /desk/mail/:id/reply
 ```
 
 The website side of the API (`/api/contact`, `/api/chat`, `/api/careers`,
-`/api/applications`, `/api/emails`) is unchanged from the template and still
-feeds the client services desk at `/admin`.
+`/api/applications`, `/api/emails`) is unchanged from the template. What it
+collects is read and answered in the staff console's **Client services**
+sections, over `/api/bank/admin/desk/*` and the bank's own staff session. The
+standalone desk at `/desk`, which reads Supabase from the browser as whoever is
+on the `admins` table, still works for anyone who was using it.
 
 ---
 

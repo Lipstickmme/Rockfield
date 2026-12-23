@@ -42,6 +42,10 @@
     investments: ['Investments', 'What customers hold, valued at live prices.'],
     alerts: ['Email alerts', 'Everything the bank has sent, and to whom.'],
     activity: ['Activity log', 'Every action, by customers and staff.'],
+    enquiries: ['Website enquiries', 'Messages sent from the public site.'],
+    applications: ['Job applications', 'People who have applied to work here.'],
+    chat: ['Live chat', 'Conversations with visitors on the site.'],
+    mail: ['Mailbox', 'The shared inbox, and replies sent from it.'],
     settings: ['Settings', 'Limits, fees, contact details and switches.'],
     setup: ['Setup checklist', 'What the backend needs, checked live.'],
   };
@@ -112,6 +116,16 @@
       const host = qs('[data-stats]');
       if (!host || qs('[data-stat-invested]', host)) return;
       host.insertAdjacentHTML('beforeend', `<a class="rf-card rf-stat hs-stat-link" href="#investments" data-goto-tab="investments" data-stat-invested><div class="k">Invested by customers</div><div class="v">${money(inv.totals.value)}</div><div class="d">${inv.totals.investors} investor${inv.totals.investors === 1 ? '' : 's'} &middot; ${inv.totals.trades24h} trade${inv.totals.trades24h === 1 ? '' : 's'} today</div></a>`);
+    }).catch(() => {});
+    // The client services desk's own waiting work, so its sections carry a pip
+    // in the sidebar without having to be opened first.
+    api.get('/admin/desk/counts').then((desk) => {
+      Object.entries(desk).forEach(([key, n]) => {
+        qsa(`[data-staff-pip="${key}"]`).forEach((pip) => {
+          pip.textContent = String(n || '');
+          pip.classList.toggle('rf-hide', !n);
+        });
+      });
     }).catch(() => {});
     api.get('/admin/setup').then((setupData) => {
       const left = setupData.counts.todo || 0;
@@ -1005,6 +1019,215 @@
     if (threads.length) render(threads[0]);
   }
 
+  /* ---------------------------------------------------- client services -- */
+
+  /**
+   * The desk: website enquiries, job applications, live chat and the mailbox.
+   *
+   * These used to be a separate page with a separate login, reading Supabase
+   * from the browser. They are console sections now, behind the staff session
+   * every other section uses, so one sign-in reaches every job.
+   *
+   * The four are the same shape - a list on the left, the selected item on the
+   * right - so one builder serves all of them and each supplies only what it
+   * puts in a row and in the panel.
+   */
+  const DESK_STATUSES = [['new', 'New'], ['in_progress', 'In progress'], ['closed', 'Closed']];
+
+  /** The status picker that sits at the top of every desk detail panel. */
+  function deskStatusRow(kind, id, status) {
+    return `<div class="rf-spread rf-mb">
+      <span class="rf-small rf-muted">Triage</span>
+      <select class="rf-select" style="width:auto" data-desk-status="${esc(kind)}" data-desk-id="${esc(id)}">
+        ${DESK_STATUSES.map(([value, label]) => `<option value="${value}"${value === status ? ' selected' : ''}>${label}</option>`).join('')}
+      </select>
+    </div>`;
+  }
+
+  function deskSection({ kind, path, empty, row, detail, afterLoad }) {
+    const list = qs(`[data-desk-list="${kind}"]`);
+    const panel = qs(`[data-desk-detail="${kind}"]`);
+    const title = qs(`[data-desk-title="${kind}"]`);
+    const count = qs(`[data-desk-count="${kind}"]`);
+    const section = { items: [], current: null, note: '' };
+
+    async function load() {
+      const data = await api.get(path);
+      section.items = data.items || [];
+      section.note = data.available === false
+        ? 'The mailbox tables are not in this database yet. Run supabase/migrations/0002_email.sql to file incoming mail here.'
+        : data.storage === 'files'
+          ? 'Supabase is not configured on this deployment, so this is read from the local files the public forms write. Triage and replies need Supabase.'
+          : '';
+      if (count) count.textContent = section.items.length ? `${section.items.length} shown` : '';
+      list.innerHTML = section.items.length
+        ? section.items.map(row).join('')
+        : `<li class="rf-muted rf-small">${esc(section.note || empty)}</li>`;
+    }
+
+    async function render(item) {
+      section.current = item.id;
+      qsa(`[data-desk-list="${kind}"] .clickable`).forEach((el) => {
+        el.classList.toggle('is-active', el.getAttribute('data-desk-item') === item.id);
+      });
+      panel.innerHTML = '<p class="rf-muted rf-small">Loading…</p>';
+      const html = await detail(item);
+      if (section.current !== item.id) return; // a later click won the race
+      panel.innerHTML = (section.note ? `<div class="rf-notice warn rf-mb">${esc(section.note)}</div>` : '')
+        + deskStatusRow(kind, item.id, item.status || 'new') + html;
+    }
+
+    list.addEventListener('click', (event) => {
+      const el = event.target.closest('[data-desk-item]');
+      if (!el) return;
+      const item = section.items.find((candidate) => candidate.id === el.getAttribute('data-desk-item'));
+      if (item) render(item).catch((err) => toast(err.message, 'bad'));
+    });
+
+    panel.addEventListener('change', async (event) => {
+      const picker = event.target.closest(`[data-desk-status="${kind}"]`);
+      if (!picker) return;
+      const id = picker.getAttribute('data-desk-id');
+      try {
+        await api.post(`${path}/${id}/status`, { status: picker.value });
+        const item = section.items.find((candidate) => candidate.id === id);
+        if (item) item.status = picker.value;
+        toast('Status saved.', 'ok');
+        await load();
+      } catch (err) {
+        toast(err.message, 'bad');
+        const item = section.items.find((candidate) => candidate.id === id);
+        picker.value = (item && item.status) || 'new';
+      }
+    });
+
+    section.load = load;
+    section.render = render;
+    section.title = title;
+    if (afterLoad) afterLoad(section);
+    return load().then(() => {
+      if (section.items.length) return render(section.items[0]);
+      if (title) title.textContent = 'Nothing to show';
+      return null;
+    }).then(() => section);
+  }
+
+  /** A row in any desk list: who it is from, and when. */
+  const deskRow = (item, line, flag) => `
+        <li class="clickable" data-desk-item="${esc(item.id)}">
+          <span class="t">
+            <strong>${esc(line)}</strong>
+            <span>${esc(item.email || '')}${item.email ? ' · ' : ''}${ago(item.lastMessageAt || item.createdAt)}</span>
+          </span>
+          ${(flag || item.status) === 'new' ? badge('pending', 'New') : badge(item.status || 'new')}
+        </li>`;
+
+  /** A labelled block of free text, kept readable with its line breaks. */
+  const deskBlock = (label, value) => (value
+    ? `<div class="rf-mb"><div class="rf-small rf-muted">${esc(label)}</div><div style="white-space:pre-wrap">${esc(value)}</div></div>`
+    : '');
+
+  async function enquiries() {
+    await deskSection({
+      kind: 'enquiries',
+      path: '/admin/desk/enquiries',
+      empty: 'No enquiries yet.',
+      row: (item) => deskRow(item, item.name || item.email || 'Someone'),
+      detail: async (item) => {
+        qs('[data-desk-title="enquiries"]').textContent = `${item.name || 'Enquiry'} — ${item.service || 'General enquiry'}`;
+        return `<dl class="rf-dl">
+            <dt>Received</dt><dd>${datetime(item.createdAt)}</dd>
+            <dt>Email</dt><dd><a href="mailto:${esc(item.email)}">${esc(item.email)}</a></dd>
+            ${item.company ? `<dt>Company</dt><dd>${esc(item.company)}</dd>` : ''}
+            ${item.service ? `<dt>About</dt><dd>${esc(item.service)}</dd>` : ''}
+          </dl>${deskBlock('Message', item.message)}`;
+      },
+    });
+  }
+
+  async function applications() {
+    await deskSection({
+      kind: 'applications',
+      path: '/admin/desk/applications',
+      empty: 'No applications yet.',
+      row: (item) => deskRow(item, item.name || item.email || 'Applicant'),
+      detail: async (item) => {
+        qs('[data-desk-title="applications"]').textContent = `${item.name || 'Applicant'} — ${item.roleTitle || ''}`;
+        return `<dl class="rf-dl">
+            <dt>Received</dt><dd>${datetime(item.createdAt)}</dd>
+            <dt>Email</dt><dd><a href="mailto:${esc(item.email)}">${esc(item.email)}</a></dd>
+            ${item.phone ? `<dt>Phone</dt><dd>${esc(item.phone)}</dd>` : ''}
+            <dt>Applying for</dt><dd>${esc(item.roleTitle || '—')}</dd>
+            ${item.portfolio ? `<dt>Portfolio</dt><dd><a href="${esc(item.portfolio)}" rel="noreferrer noopener" target="_blank">${esc(item.portfolio)}</a></dd>` : ''}
+          </dl>${deskBlock('Experience', item.experience)}${deskBlock('Message', item.message)}`;
+      },
+    });
+  }
+
+  async function chat() {
+    let current = null;
+    const section = await deskSection({
+      kind: 'chat',
+      path: '/admin/desk/chats',
+      empty: 'No conversations yet.',
+      row: (item) => deskRow(item, item.name || 'Visitor'),
+      detail: async (item) => {
+        current = item.id;
+        qs('[data-desk-title="chat"]').textContent = `${item.name || 'Visitor'}${item.email ? ` — ${item.email}` : ''}`;
+        const thread = await api.get(`/admin/desk/chats/${item.id}`);
+        if (!thread.items.length) return '<p class="rf-muted rf-small">Nothing said yet.</p>';
+        return thread.items.map((m) => `
+          <div style="margin-bottom:14px;padding:12px 14px;border-radius:12px;background:${m.sender === 'agent' ? 'var(--rf-surface-3)' : 'var(--rf-info-soft)'}">
+            <div class="rf-spread rf-small rf-muted"><strong>${m.sender === 'agent' ? 'Us' : esc(item.name || 'Visitor')}</strong><span>${datetime(m.createdAt)}</span></div>
+            <div style="margin-top:6px;white-space:pre-wrap">${esc(m.body)}</div>
+          </div>`).join('');
+      },
+    });
+
+    onSubmit(qs('#rf-desk-chat-reply'), async (values) => {
+      if (!current) throw new Error('Choose a conversation first.');
+      await api.post(`/admin/desk/chats/${current}/reply`, values);
+      qs('#rf-desk-chat-reply').reset();
+      toast('Reply sent.', 'ok');
+      const id = current;
+      await section.load();
+      const item = section.items.find((candidate) => candidate.id === id);
+      if (item) await section.render(item);
+    });
+  }
+
+  async function mail() {
+    let current = null;
+    const section = await deskSection({
+      kind: 'mail',
+      path: '/admin/desk/mail',
+      empty: 'No mail yet.',
+      row: (item) => deskRow(item, item.subject || '(no subject)'),
+      detail: async (item) => {
+        current = item.id;
+        qs('[data-desk-title="mail"]').textContent = `${item.subject || '(no subject)'} — ${item.name || item.email}`;
+        const thread = await api.get(`/admin/desk/mail/${item.id}`);
+        if (!thread.items.length) return '<p class="rf-muted rf-small">This thread is empty.</p>';
+        return thread.items.map((m) => `
+          <div style="margin-bottom:14px;padding:12px 14px;border-radius:12px;background:${m.direction === 'outbound' ? 'var(--rf-surface-3)' : 'var(--rf-info-soft)'}">
+            <div class="rf-spread rf-small rf-muted"><strong>${esc(m.fromName || m.fromEmail)}</strong><span>${datetime(m.createdAt)}</span></div>
+            <div style="margin-top:6px;white-space:pre-wrap">${esc(m.body)}</div>
+          </div>`).join('');
+      },
+    });
+
+    onSubmit(qs('#rf-desk-mail-reply'), async (values) => {
+      if (!current) throw new Error('Choose a thread first.');
+      await api.post(`/admin/desk/mail/${current}/reply`, values);
+      qs('#rf-desk-mail-reply').reset();
+      toast('Reply sent.', 'ok');
+      const id = current;
+      await section.load();
+      const item = section.items.find((candidate) => candidate.id === id);
+      if (item) await section.render(item);
+    });
+  }
+
   /* -------------------------------------------------------------- alerts -- */
 
   async function alerts() {
@@ -1339,7 +1562,12 @@
 
   /* -------------------------------------------------------------- wiring -- */
 
-  const TABS = { overview, customers, register, queue, deposits, cards, messages, alerts, disputes, activity, settings, investments, setup };
+  const TABS = {
+    overview, customers, register, queue, deposits, cards, messages, alerts, disputes, activity,
+    settings, investments, setup,
+    // The client services desk.
+    enquiries, applications, chat, mail,
+  };
 
   // Any [data-customer] in a table or list opens the customer sheet. Elements
   // inside a modal are excluded: a modal's own controls must keep their normal

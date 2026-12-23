@@ -176,7 +176,7 @@ come next.
    an **anon** key; projects created under the newer API keys scheme have a
    **publishable** key (`sb_publishable_...`), and the Vercel integration
    injects that one as `SUPABASE_PUBLISHABLE_KEY`. Both work, along with the
-   `NEXT_PUBLIC_` and `VITE_` spellings of either. If `/admin` says the backend
+   `NEXT_PUBLIC_` and `VITE_` spellings of either. If `/desk` says the backend
    is not connected, it now names the value it is missing and every name it
    would accept for it.
 
@@ -214,9 +214,14 @@ those can stay set without effect.
 
 ## Step 5: Open the client services desk
 
-`/admin` is where enquiries, live chat and inbound mail are read and answered. It is
-not linked from the site and carries `noindex`; access is decided by Supabase auth,
-not by the URL being unlisted.
+Enquiries, live chat and inbound mail are read and answered in the staff console
+at `/admin`, under **Client services**, by anyone who signs in at `/signin` with
+a banking account whose role is `admin`. Nothing below is needed for that.
+
+The rest of this step is for the older standalone desk at `/desk`, which does the
+same four jobs against Supabase Auth instead. It is still there for anyone who was
+using it. It is not linked from the site and carries `noindex`; access is decided
+by Supabase auth, not by the URL being unlisted.
 
 1. In Supabase open **Authentication, Users, Add user**, and create your login. Tick
    **Auto Confirm User**, or you will be waiting on a confirmation mail.
@@ -226,7 +231,7 @@ not by the URL being unlisted.
    line to your address, and run it. The file ends by listing the admins table, so
    you can see it took.
 
-3. Visit `https://<your-app>.vercel.app/admin` and sign in.
+3. Visit `https://<your-app>.vercel.app/desk` and sign in.
 
 Signing in is not enough on its own: an account that is not on `admins` is refused
 with a message saying so. Revoking someone is a row delete, and it takes effect on
@@ -411,7 +416,8 @@ On your live URL:
 5. Open the chat, send a message. You get a reply and a notification.
 6. Reload and reopen the chat. The conversation is still there, which is what proves
    Step 4 is working.
-7. Sign in at `/admin`, open **Live chat**, and reply to that conversation. The reply
+7. Sign in at `/signin` as staff, open **Live chat** in the console, and reply to that
+   conversation. The reply
    appears in the widget on the public page within a few seconds, and the automatic
    responder goes quiet from then on.
 8. Email `MAILBOX_ADDRESS` and confirm it arrives at `FORWARD_TO`.
@@ -555,7 +561,7 @@ notifications, so you can work entirely offline. To test notifications locally, 
 | Variable | Required | Purpose |
 | -------- | -------- | ------- |
 | `SUPABASE_URL` | for the database | Project URL (`VITE_SUPABASE_URL` / `NEXT_PUBLIC_SUPABASE_URL` accepted) |
-| `SUPABASE_ANON_KEY` | for chat and `/admin` | anon key; public by design, sent to the browser (`SUPABASE_PUBLISHABLE_KEY` and the `NEXT_PUBLIC_` / `VITE_` forms accepted) |
+| `SUPABASE_ANON_KEY` | for chat and `/desk` | anon key; public by design, sent to the browser (`SUPABASE_PUBLISHABLE_KEY` and the `NEXT_PUBLIC_` / `VITE_` forms accepted) |
 | `SUPABASE_SERVICE_ROLE_KEY` | for the database | service_role key; server side only (`SUPABASE_SECRET_KEY` accepted) |
 | `RESEND_API_KEY` | for email | Resend API key |
 | `FORM_TO` | for email | Where enquiries and chat land |
@@ -609,23 +615,26 @@ This is the single most common confusion, so before the troubleshooting: the
 site has **two unrelated login systems**. They share no accounts, no passwords
 and no user table.
 
-| | `/signin` - the bank | `/admin` - the client services desk |
+| | `/signin` - the bank | `/desk` - the standalone client services desk |
 | --- | --- | --- |
-| Who it is for | Customers, and bank staff | Whoever answers website enquiries |
+| Who it is for | Customers, and bank staff | Whoever answers website enquiries without a banking login |
 | Where the accounts live | `bank_users`, this app's own table | **Supabase Auth**, plus a row in `admins` |
 | How an account is made | Seeded from `BANK_ADMIN_EMAIL` / `BANK_DEMO_EMAIL`, or registered by staff in the console | Created in the Supabase dashboard under Authentication, then granted with `supabase/grant-admin.sql` |
 | Password checked by | This app, scrypt | Supabase |
-| Where it lands | `/dashboard` for a customer, `/console` for staff | `/admin` |
+| Where it lands | `/dashboard` for a customer, `/admin` for staff | `/desk` |
 
 So: **creating a user under Authentication in Supabase does nothing for
 `/signin`.** The bank does not use Supabase Auth. It stores its own accounts in
 `bank_users` and checks its own passwords. Conversely, `BANK_ADMIN_EMAIL` does
-nothing for `/admin`.
+nothing for `/desk`.
 
-There is no separate console login. `/console` is a page inside online
-banking: sign in at `/signin` with an account whose role is `admin`, and the
-sidebar gains **Admin console**. A customer who types `/console` is sent back
-to their dashboard.
+Staff need only the first of the two. The console at `/admin` now holds every
+staff job - customers, accounts, money, and the enquiries, applications, chat and
+mailbox the desk used to own - so the second login is optional.
+
+There is no separate console login. `/admin` (and `/console`, the same page) is a
+page inside online banking: sign in at `/signin` with an account whose role is
+`admin`. A customer who types either is sent back to their dashboard.
 
 ## Troubleshooting
 
@@ -743,20 +752,20 @@ exist) means `supabase/migrations/0001_init.sql` has not been run. A `401` or `4
 is being used instead of `service_role`, because row level security is on with no
 public policies.
 
-**Chat saves nothing, or `/admin` shows an error about a column.** The tables were
+**Chat saves nothing, or the desk shows an error about a column.** The tables were
 created from an older copy of the migration. Run `/api/health?probe=1`: it names the
 table and column, and re-running
 [`supabase/migrations/0001_init.sql`](../supabase/migrations/0001_init.sql) fixes it
 in place without touching existing rows.
 
-**`/admin` says the backend is not connected, but the variables are set.** The
+**`/desk` says the backend is not connected, but the variables are set.** The
 card names which value is missing and the env names that satisfy it. The usual
 cause is the browser key being present under a name the deployment does not
 look for, and the second most common is the variable existing in Preview but
 not Production, or existing but with no redeploy since. `/api/health` settles
 it: it reports a boolean for each value the server can actually see.
 
-**`/admin` says the account is not on the admin list.** The login exists but
+**`/desk` says the account is not on the admin list.** The login exists but
 `supabase/grant-admin.sql` has not been run for that address, or was run with a
 different one. The address must match the user in Authentication exactly.
 

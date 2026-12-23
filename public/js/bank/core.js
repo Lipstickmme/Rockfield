@@ -290,7 +290,7 @@
       if (!month || !day || !year || !value) return;
 
       const now = new Date().getFullYear();
-      const first = now + Number(group.dataset.from || -110);
+      const first = now + Number(group.dataset.from || -130);
       const last = now + Number(group.dataset.to || 0);
       const years = [];
       for (let y = last; y >= first; y -= 1) years.push(y);
@@ -523,7 +523,7 @@
       // The console is staff only. The API refuses either way; this is so a
       // customer who follows a link sees the dashboard rather than a wall of
       // 403s.
-      if (location.pathname.startsWith('/console') && session.user.role !== 'admin') {
+      if (/^\/(console|admin)/.test(location.pathname) && session.user.role !== 'admin') {
         location.replace('/dashboard');
         return new Promise(() => {});
       }

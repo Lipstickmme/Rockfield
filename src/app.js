@@ -118,11 +118,14 @@ app.get('/change-password', sendPage('change-password.html'));
   'bills', 'deposit', 'cards', 'alerts', 'messages', 'security', 'activity', 'profile', 'invest',
 ].forEach((name) => app.get(`/${name}`, sendPage(`${name}.html`)));
 
-// The banking console, and the older desk for website enquiries and chat.
-// Both decide access for themselves.
+// The staff console. /admin and /console are the same page: everything a
+// member of staff can do - customers, accounts, money, and the client services
+// desk's enquiries, applications, chat and mail - is in it, behind the one
+// staff login. /desk still serves the older standalone desk, which signs in
+// against the Supabase `admins` table, for anyone who was using it.
 app.get('/console', sendPage('console.html'));
 app.get('/admin', sendPage('admin.html'));
-app.get('/desk', sendPage('admin.html'));
+app.get('/desk', sendPage('desk.html'));
 
 // Unknown non-API, non-asset GET routes get the styled 404 page.
 app.get('*', (req, res, next) => {

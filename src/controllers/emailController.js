@@ -37,6 +37,97 @@ function replySubject(subject) {
   return base ? `Re: ${base}` : 'Re: your message';
 }
 
+/**
+ * Send a reply on a mail thread and record it.
+ *
+ * Shared by the two ways a member of staff reaches the mailbox: the desk at
+ * /desk, which authenticates against the `admins` table, and the staff console,
+ * which authenticates against the bank's own session. Each checks who is
+ * asking; this does the work once.
+ *
+ * @returns {Promise<{ok: true, messageId: string|null}|{ok: false, status: number, error: string, message: string}>}
+ */
+async function sendReply(threadId, body) {
+  const id = String(threadId || '').trim();
+  const text = String(body || '').trim();
+
+  if (!UUID.test(id)) {
+    return { ok: false, status: 422, error: 'invalid_thread', message: 'threadId must be a thread uuid.' };
+  }
+  if (!text) {
+    return { ok: false, status: 422, error: 'empty_body', message: 'A reply needs some text.' };
+  }
+  if (text.length > MAX_BODY) {
+    return { ok: false, status: 422, error: 'body_too_long', message: `Replies are limited to ${MAX_BODY} characters.` };
+  }
+
+  const supabase = getSupabase();
+  if (!supabase) {
+    return { ok: false, status: 503, error: 'no_storage', message: 'Supabase is not configured.' };
+  }
+
+  const threads = await supabase.select(
+    'email_threads',
+    `select=id,subject,participant_email&id=eq.${encodeURIComponent(id)}&limit=1`
+  );
+  if (!Array.isArray(threads) || !threads.length) {
+    return { ok: false, status: 404, error: 'no_thread', message: 'That conversation no longer exists.' };
+  }
+  const thread = threads[0];
+
+  // Threading the reply onto the correspondent's last message is what puts it
+  // inside their existing conversation instead of starting a new one.
+  let inReplyTo = null;
+  const previous = await supabase.select(
+    'email_messages',
+    `select=message_id&thread_id=eq.${encodeURIComponent(id)}&direction=eq.inbound` +
+      '&order=created_at.desc&limit=1'
+  );
+  if (Array.isArray(previous) && previous.length) inReplyTo = previous[0].message_id || null;
+
+  const from = senderIdentity();
+  const subject = replySubject(thread.subject);
+
+  const sent = await notify.send({
+    to: thread.participant_email,
+    from,
+    subject,
+    text,
+    // Written by a person, so it goes as plain text rather than the monospace
+    // block the automated notifications use.
+    html: false,
+    headers: inReplyTo ? { 'In-Reply-To': inReplyTo, References: inReplyTo } : undefined,
+  });
+
+  if (!sent.ok) {
+    return {
+      ok: false,
+      status: 502,
+      error: 'send_failed',
+      reason: sent.error,
+      message: 'Resend would not accept the reply. Check RESEND_API_KEY and that FORM_FROM is on a verified domain.',
+    };
+  }
+
+  // Recorded after a confirmed send, so the thread never shows a reply that
+  // did not leave.
+  await supabase.insert('email_messages', {
+    thread_id: id,
+    direction: 'outbound',
+    from_email: config.parseAddress(from).email,
+    from_name: config.parseAddress(from).name || null,
+    to_email: thread.participant_email,
+    subject,
+    body_text: text,
+    message_id: sent.id || null,
+    in_reply_to: inReplyTo,
+  });
+
+  return { ok: true, messageId: sent.id || null };
+}
+
+exports.sendReply = sendReply;
+
 exports.reply = async (req, res, next) => {
   try {
     const auth = await requireAdmin(req);
@@ -45,79 +136,14 @@ exports.reply = async (req, res, next) => {
     }
 
     const threadId = String((req.body && req.body.threadId) || '').trim();
-    const body = String((req.body && req.body.body) || '').trim();
-
-    if (!UUID.test(threadId)) {
-      return res.status(422).json({ error: 'invalid_thread', message: 'threadId must be a thread uuid.' });
-    }
-    if (!body) {
-      return res.status(422).json({ error: 'empty_body', message: 'A reply needs some text.' });
-    }
-    if (body.length > MAX_BODY) {
-      return res.status(422).json({ error: 'body_too_long', message: `Replies are limited to ${MAX_BODY} characters.` });
-    }
-
-    const supabase = getSupabase();
-    if (!supabase) {
-      return res.status(503).json({ error: 'no_storage', message: 'Supabase is not configured.' });
-    }
-
-    const threads = await supabase.select(
-      'email_threads',
-      `select=id,subject,participant_email&id=eq.${encodeURIComponent(threadId)}&limit=1`
-    );
-    if (!Array.isArray(threads) || !threads.length) {
-      return res.status(404).json({ error: 'no_thread', message: 'That conversation no longer exists.' });
-    }
-    const thread = threads[0];
-
-    // Threading the reply onto the correspondent's last message is what puts it
-    // inside their existing conversation instead of starting a new one.
-    let inReplyTo = null;
-    const previous = await supabase.select(
-      'email_messages',
-      `select=message_id&thread_id=eq.${encodeURIComponent(threadId)}&direction=eq.inbound` +
-        '&order=created_at.desc&limit=1'
-    );
-    if (Array.isArray(previous) && previous.length) inReplyTo = previous[0].message_id || null;
-
-    const from = senderIdentity();
-    const subject = replySubject(thread.subject);
-
-    const sent = await notify.send({
-      to: thread.participant_email,
-      from,
-      subject,
-      text: body,
-      // Written by a person, so it goes as plain text rather than the monospace
-      // block the automated notifications use.
-      html: false,
-      headers: inReplyTo ? { 'In-Reply-To': inReplyTo, References: inReplyTo } : undefined,
-    });
-
+    const sent = await sendReply(threadId, (req.body && req.body.body) || '');
     if (!sent.ok) {
-      return res.status(502).json({
-        error: 'send_failed',
-        reason: sent.error,
-        message: 'Resend would not accept the reply. Check RESEND_API_KEY and that FORM_FROM is on a verified domain.',
-      });
+      const payload = { error: sent.error, message: sent.message };
+      if (sent.reason) payload.reason = sent.reason;
+      return res.status(sent.status).json(payload);
     }
 
-    // Recorded after a confirmed send, so the thread never shows a reply that
-    // did not leave.
-    await supabase.insert('email_messages', {
-      thread_id: threadId,
-      direction: 'outbound',
-      from_email: config.parseAddress(from).email,
-      from_name: config.parseAddress(from).name || null,
-      to_email: thread.participant_email,
-      subject,
-      body_text: body,
-      message_id: sent.id || null,
-      in_reply_to: inReplyTo,
-    });
-
-    return res.status(201).json({ ok: true, threadId, messageId: sent.id || null });
+    return res.status(201).json({ ok: true, threadId, messageId: sent.messageId });
   } catch (err) {
     return next(err);
   }

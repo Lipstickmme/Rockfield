@@ -28,6 +28,7 @@ const messaging = require('../controllers/bank/messagingController');
 const admin = require('../controllers/bank/adminController');
 const invest = require('../controllers/bank/investController');
 const setupController = require('../controllers/bank/setupController');
+const desk = require('../controllers/bank/deskController');
 
 const router = express.Router();
 
@@ -255,6 +256,30 @@ staff.post('/messages/:id/reply', admin.replyToMessage);
 
 staff.get('/disputes', admin.listDisputes);
 staff.post('/disputes/:id/resolve', admin.resolveDispute);
+
+/* ------------------------------------------------- client services desk --- */
+
+// The website's side of the house - enquiries, applications, live chat and the
+// shared mailbox - behind the same staff session as everything above, so one
+// login reaches every job a member of staff has.
+staff.get('/desk/counts', desk.counts);
+staff.get('/desk/site', desk.site);
+
+staff.get('/desk/enquiries', desk.listEnquiries);
+staff.post('/desk/enquiries/:id/status', desk.setEnquiryStatus);
+
+staff.get('/desk/applications', desk.listApplications);
+staff.post('/desk/applications/:id/status', desk.setApplicationStatus);
+
+staff.get('/desk/chats', desk.listChats);
+staff.get('/desk/chats/:id', desk.chatMessages);
+staff.post('/desk/chats/:id/reply', desk.replyChat);
+staff.post('/desk/chats/:id/status', desk.setChatStatus);
+
+staff.get('/desk/mail', desk.listMail);
+staff.get('/desk/mail/:id', desk.mailThread);
+staff.post('/desk/mail/:id/reply', desk.replyMail);
+staff.post('/desk/mail/:id/status', desk.setMailStatus);
 
 router.use('/admin', staff);
 

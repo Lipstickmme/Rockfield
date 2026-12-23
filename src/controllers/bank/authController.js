@@ -157,7 +157,7 @@ async function finishLogin(req, res, user, { remember = false } = {}) {
     csrf,
     sessionExpiresAt: session.expires_at,
     mustChangePassword: Boolean(user.must_change_password),
-    redirect: user.role === 'admin' ? '/console' : '/dashboard',
+    redirect: user.role === 'admin' ? '/admin' : '/dashboard',
   });
 }
 

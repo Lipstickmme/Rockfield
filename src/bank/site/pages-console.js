@@ -85,7 +85,7 @@ const content = `
                       <div class="rf-field"><label for="r-last">Last name</label><input class="rf-input" id="r-last" name="lastName" required /></div>
                     </div>
                     <div class="rf-row">
-                      ${dateField({ id: 'r-dob', name: 'dateOfBirth', label: 'Date of birth', from: -110, to: -18 })}
+                      ${dateField({ id: 'r-dob', name: 'dateOfBirth', label: 'Date of birth', from: -130, to: 0 })}
                       <div class="rf-field"><label for="r-ssn">Social Security number</label><input class="rf-input mono" id="r-ssn" name="ssn" placeholder="000-00-0000" maxlength="11" /></div>
                     </div>
                     <div class="rf-row">
@@ -244,6 +244,74 @@ const content = `
               <div class="rf-card-foot">
                 <form id="rf-console-reply">
                   <div class="rf-field"><textarea class="rf-textarea" name="body" placeholder="Reply to the customer" required></textarea></div>
+                  <button class="rf-btn" type="submit" data-submit>Send reply</button>
+                </form>
+              </div>
+            </section>
+          </div>
+        </section>
+
+        <!-- -------------------------------------------- website enquiries -- -->
+        <section data-panel="enquiries" hidden>
+          <div class="rf-grid side">
+            <section class="rf-card">
+              <div class="rf-card-head"><h3>Enquiries</h3><div class="rf-card-actions rf-small rf-muted" data-desk-count="enquiries"></div></div>
+              <ul class="rf-list" data-desk-list="enquiries"><li class="rf-muted rf-small">Loading&hellip;</li></ul>
+            </section>
+            <section class="rf-card">
+              <div class="rf-card-head"><h3 data-desk-title="enquiries">Choose an enquiry</h3></div>
+              <div class="rf-card-body" data-desk-detail="enquiries"><p class="rf-muted rf-small">Nothing selected.</p></div>
+            </section>
+          </div>
+        </section>
+
+        <!-- -------------------------------------------- job applications -- -->
+        <section data-panel="applications" hidden>
+          <div class="rf-grid side">
+            <section class="rf-card">
+              <div class="rf-card-head"><h3>Applications</h3><div class="rf-card-actions rf-small rf-muted" data-desk-count="applications"></div></div>
+              <ul class="rf-list" data-desk-list="applications"><li class="rf-muted rf-small">Loading&hellip;</li></ul>
+            </section>
+            <section class="rf-card">
+              <div class="rf-card-head"><h3 data-desk-title="applications">Choose an application</h3></div>
+              <div class="rf-card-body" data-desk-detail="applications"><p class="rf-muted rf-small">Nothing selected.</p></div>
+            </section>
+          </div>
+        </section>
+
+        <!-- -------------------------------------------------- live chat -- -->
+        <section data-panel="chat" hidden>
+          <div class="rf-grid side">
+            <section class="rf-card">
+              <div class="rf-card-head"><h3>Conversations</h3><div class="rf-card-actions rf-small rf-muted" data-desk-count="chat"></div></div>
+              <ul class="rf-list" data-desk-list="chat"><li class="rf-muted rf-small">Loading&hellip;</li></ul>
+            </section>
+            <section class="rf-card">
+              <div class="rf-card-head"><h3 data-desk-title="chat">Choose a conversation</h3></div>
+              <div class="rf-card-body" data-desk-detail="chat"><p class="rf-muted rf-small">Nothing selected.</p></div>
+              <div class="rf-card-foot">
+                <form id="rf-desk-chat-reply">
+                  <div class="rf-field"><textarea class="rf-textarea" name="body" placeholder="Reply to the visitor" required></textarea></div>
+                  <button class="rf-btn" type="submit" data-submit>Send reply</button>
+                </form>
+              </div>
+            </section>
+          </div>
+        </section>
+
+        <!-- ---------------------------------------------------- mailbox -- -->
+        <section data-panel="mail" hidden>
+          <div class="rf-grid side">
+            <section class="rf-card">
+              <div class="rf-card-head"><h3>Mailbox</h3><div class="rf-card-actions rf-small rf-muted" data-desk-count="mail"></div></div>
+              <ul class="rf-list" data-desk-list="mail"><li class="rf-muted rf-small">Loading&hellip;</li></ul>
+            </section>
+            <section class="rf-card">
+              <div class="rf-card-head"><h3 data-desk-title="mail">Choose a thread</h3></div>
+              <div class="rf-card-body" data-desk-detail="mail"><p class="rf-muted rf-small">Nothing selected.</p></div>
+              <div class="rf-card-foot">
+                <form id="rf-desk-mail-reply">
+                  <div class="rf-field"><textarea class="rf-textarea" name="body" placeholder="Reply by email" required></textarea></div>
                   <button class="rf-btn" type="submit" data-submit>Send reply</button>
                 </form>
               </div>
@@ -572,23 +640,32 @@ const content = `
           </div>
         </div>`;
 
-module.exports = [
-  {
-    file: 'console.html',
-    build: appPage,
-    opts: {
-      title: `Staff console | ${BANK.name}`,
-      description: 'Rockfield staff console.',
-      heading: 'Staff console',
-      sub: 'Customers, money movement and everything that has been done today.',
-      active: 'console',
-      staff: true,
-      content,
-      extraScripts: ['/js/bank/console.js'],
-      actions: `<form class="hs-staff-search" role="search" data-staff-search>
+const consoleOpts = {
+  title: `Staff console | ${BANK.name}`,
+  description: 'Rockfield staff console.',
+  heading: 'Staff console',
+  sub: 'Customers, money movement and everything that has been done today.',
+  active: 'console',
+  staff: true,
+  content,
+  extraScripts: ['/js/bank/console.js'],
+  actions: `<form class="hs-staff-search" role="search" data-staff-search>
           <input class="rf-input" type="search" name="q" placeholder="Find a customer: name, email, phone or number" aria-label="Find a customer" autocomplete="off" />
           <div class="hs-search-results" data-search-results hidden></div>
         </form>`,
-    },
-  },
-];
+};
+
+/**
+ * The same console under two names.
+ *
+ * /admin is where staff are sent and where staff look - it was the client
+ * services desk's address for as long as there was a desk - so it serves the
+ * console itself rather than redirecting, and /console keeps working for every
+ * link and bookmark that already points there. One page, built twice, so a
+ * static host needs no rewrite to serve either.
+ */
+module.exports = ['console.html', 'admin.html'].map((file) => ({
+  file,
+  build: appPage,
+  opts: consoleOpts,
+}));

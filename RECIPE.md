@@ -74,7 +74,7 @@ api/[...path].js             Vercel serverless entry (the whole API)
 
 Both halves are built and verified end to end in Chromium against a mock that
 enforces the schema and the policies: a visitor opens a chat and writes their
-own rows, staff sign in at `/admin`, read it and reply, the reply reaches the
+own rows, staff sign in and read it in the console's Live chat, reply, and the reply reaches the
 visitor without a reload, and the canned responder stands down. Enquiries,
 triage, studio mail, the schema probe, and the two fallbacks (anonymous
 sign-ins off; no database at all) are covered by the same suites.
@@ -138,7 +138,7 @@ bundler, use the real client and take realtime with it.
 ## The banking layer
 
 Added on top of the stack above. The website side (enquiries, chat, mail, the
-desk at `/admin`) is untouched and still uses Supabase auth; the bank has its
+desk at `/desk`) is untouched and still uses Supabase auth; the bank has its
 own everything.
 
 ```

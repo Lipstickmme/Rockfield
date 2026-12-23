@@ -91,6 +91,11 @@ const ICONS = {
     body: '<path d="M2.4 5h19.2v14H2.4z"/><path d="m2.4 5.9 9.6 6.7 9.6-6.7"/>',
     fine: '<path d="m2.4 18.2 6.6-5.4M21.6 18.2 15 12.8"/>',
   },
+  // A speech bubble with a tail at the foot: live chat, as against mail.
+  chat: {
+    body: '<path d="M3.2 4.6h17.6v11.6H9.3l-4.4 3.6v-3.6H3.2z"/>',
+    fine: '<path d="M7.4 8.6h9.2M7.4 12h6"/>',
+  },
   // A heraldic shield: straight shoulders, a point at the foot.
   shield: {
     body: '<path d="M12 2.7 4.6 5.4v6.2c0 4.5 3 7.8 7.4 9.7 4.4-1.9 7.4-5.2 7.4-9.7V5.4z"/>',
@@ -284,6 +289,15 @@ const STAFF_NAV = [
     ],
   },
   {
+    group: 'Client services',
+    items: [
+      { tab: 'enquiries', label: 'Website enquiries', icon: 'mail', pip: 'enquiries' },
+      { tab: 'applications', label: 'Job applications', icon: 'people', pip: 'applications' },
+      { tab: 'chat', label: 'Live chat', icon: 'chat', pip: 'chat' },
+      { tab: 'mail', label: 'Mailbox', icon: 'mail', pip: 'mail' },
+    ],
+  },
+  {
     group: 'Records',
     items: [
       { tab: 'alerts', label: 'Email alerts', icon: 'bell' },
@@ -347,7 +361,7 @@ function legacySidebar(groups) {
       <nav class="rf-nav">${groups}
         <div class="rf-nav-group rf-hide" data-admin-only>
           <h6>Staff</h6>
-          <a href="/console">${icon('console')}<span>Admin console</span></a>
+          <a href="/admin">${icon('console')}<span>Staff console</span></a>
         </div>
       </nav>
       <div class="rf-side-foot">
@@ -619,7 +633,7 @@ const DAY_OPTIONS = Array.from({ length: 31 }, (_, i) =>
  * ISO date the server has always been sent, so nothing downstream of the form
  * knows this changed.
  */
-function dateField({ id, name, label, from = -110, to = 0, order = 'desc', hint = '', wrapClass = 'rf-field' }) {
+function dateField({ id, name, label, from = -130, to = 0, order = 'desc', hint = '', wrapClass = 'rf-field' }) {
   // rf-field-date marks it out for the one thing three controls need that one
   // does not: the full width of a narrow column.
   return `<div class="${wrapClass} rf-field-date">
