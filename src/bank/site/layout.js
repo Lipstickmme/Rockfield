@@ -187,7 +187,18 @@ const icon = (name, size = 18) => {
  */
 const GATE = `<script>(function(){var d=document.documentElement;if(!/(?:^|;\\s*)rf_csrf=/.test(document.cookie)){d.className+=' rf-gone';location.replace('/signin?next='+encodeURIComponent(location.pathname+location.search));return;}d.className+=' rf-booting';})();</script>`;
 
-function head({ title, description, noindex = false, styles = [], bodyClass, theme }) {
+/**
+ * The same, for a page that signs you in where you stand.
+ *
+ * The staff console at /admin is the address staff go to, and being bounced to
+ * /signin and back is a detour they do not need. No session cookie here means
+ * the page shows its own sign-in card instead of leaving: `rf-nosession` keeps
+ * the console hidden and brings the card up, before the first paint and
+ * without waiting for a script to load.
+ */
+const INLINE_GATE = `<script>(function(){var d=document.documentElement;if(!/(?:^|;\\s*)rf_csrf=/.test(document.cookie)){d.className+=' rf-nosession';return;}d.className+=' rf-booting';})();</script>`;
+
+function head({ title, description, noindex = false, styles = [], bodyClass, theme, inlineGate = false }) {
   // The public site and the sign-in pages are always light; the signed-in
   // application follows the device.
   return `<!doctype html>
@@ -214,7 +225,7 @@ function head({ title, description, noindex = false, styles = [], bodyClass, the
   <link rel="apple-touch-icon" href="/apple-touch-icon.png" />
   <link rel="stylesheet" href="/css/fonts.css" />
   <link rel="stylesheet" href="/css/bank.css" />
-  ${styles.map((href) => `<link rel="stylesheet" href="${href}" />`).join('\n  ')}${bodyClass === 'rf-app' ? `\n  ${GATE}` : ''}
+  ${styles.map((href) => `<link rel="stylesheet" href="${href}" />`).join('\n  ')}${bodyClass === 'rf-app' ? `\n  ${inlineGate ? INLINE_GATE : GATE}` : ''}
 </head>
 <body class="${bodyClass}">`;
 }
@@ -422,9 +433,87 @@ function tabbar(active, staff = false) {
  * The application shell: sidebar, sticky header, content.
  * `actions` is raw HTML for the right-hand side of the header.
  */
-function appPage({ title, description, heading, sub, active, content, extraScripts = [], actions = '', wide = false, staff = false }) {
+/**
+ * The sign-in card the staff console carries on the page itself.
+ *
+ * Deliberately the same element ids as the sign-in page's own form, so
+ * /js/bank/signin.js drives it unchanged - password, the six-digit code, a new
+ * code, start again - and lands on whatever the API says the account is for:
+ * the console for staff, their dashboard for a customer who wandered in.
+ */
+const staffGate = () => `
+  <div class="rf-gate" id="rf-staff-gate">
+    <div class="rf-gate-box">
+      <a class="rf-gate-brand" href="/" aria-label="${BANK.name} home">
+        <img src="/assets/bank/logo-dark.png" alt="${BANK.name}" width="754" height="279" />
+      </a>
+      <h1>Staff sign in</h1>
+      <p class="rf-small rf-muted">Customers, accounts, money movement and the client services desk. Your session ends after 30 minutes of inactivity.</p>
+
+      <div class="rf-card">
+        <div class="rf-card-body">
+          <form id="rf-signin-form" novalidate>
+            <div class="rf-field">
+              <label for="rf-email">Email address</label>
+              <input class="rf-input" type="email" id="rf-email" name="email" autocomplete="username" required />
+            </div>
+            <div class="rf-field">
+              <label for="rf-password">Password</label>
+              <input class="rf-input" type="password" id="rf-password" name="password" autocomplete="current-password" required />
+            </div>
+            <label class="rf-check">
+              <input type="checkbox" name="remember" />
+              <span>Keep me signed in on this device</span>
+            </label>
+            <div class="rf-notice bad rf-hide" data-form-error></div>
+            <button class="rf-btn block" type="submit" data-submit>Sign in</button>
+          </form>
+
+          <form id="rf-verify-form" class="rf-hide" novalidate>
+            <p class="rf-small rf-muted">We sent a six-digit code to <strong data-sent-to></strong>. It expires in ten minutes.</p>
+            <div class="rf-field">
+              <label class="rf-label" for="rf-code-0">Verification code</label>
+              <div class="rf-otp" data-otp>
+                <input id="rf-code-0" inputmode="numeric" maxlength="1" autocomplete="one-time-code" />
+                <input inputmode="numeric" maxlength="1" />
+                <input inputmode="numeric" maxlength="1" />
+                <input inputmode="numeric" maxlength="1" />
+                <input inputmode="numeric" maxlength="1" />
+                <input inputmode="numeric" maxlength="1" />
+              </div>
+            </div>
+            <div class="rf-devcode rf-hide" data-dev-code></div>
+            <div class="rf-notice bad rf-hide" data-form-error></div>
+            <button class="rf-btn block" type="submit" data-submit>Verify and continue</button>
+            <div class="rf-auth-alt">
+              <button type="button" class="rf-btn link" data-resend>Send a new code</button> &middot;
+              <button type="button" class="rf-btn link" data-back>Start again</button>
+            </div>
+          </form>
+        </div>
+      </div>
+
+      <div class="rf-auth-alt">
+        <a href="/forgot">Forgotten your password?</a> &middot;
+        <a href="/">Back to the site</a>
+      </div>
+
+      <div class="rf-card rf-mt rf-hide" data-demo-card>
+        <div class="rf-card-body tight rf-small">
+          <strong>Demonstration sign-ins</strong>
+          <div class="rf-spread rf-mt" style="margin-top:8px">
+            <span>Administrator &mdash; <code class="rf-mono">admin@rockfieldglobalfinance.com</code> / <code class="rf-mono">Rockfield#Admin2026</code></span>
+            <button class="rf-btn ghost sm" data-fill="admin">Use</button>
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>`;
+
+function appPage({ title, description, heading, sub, active, content, extraScripts = [], actions = '', wide = false, staff = false, gate = false }) {
   return [
-    head({ title, description, noindex: true, bodyClass: 'rf-app', theme: 'light' }),
+    head({ title, description, noindex: true, bodyClass: 'rf-app', theme: 'light', inlineGate: gate }),
+    gate ? staffGate() : '',
     `  <div class="rf-shell${staff ? ' is-staff' : ''}">`,
     sidebar(active, staff),
     `    <div class="rf-main">
@@ -449,7 +538,14 @@ ${tabbar(active, staff)}
     </div>
   </div>
   <div class="rf-toasts" id="rf-toasts"></div>`,
-    scripts(['/js/bankname.js', '/js/bank/core.js', '/js/asset-logos.js', '/js/assets.js', '/js/ticker.js', '/js/bank/app-motion.js', ...extraScripts]),
+    scripts([
+      '/js/bankname.js', '/js/bank/core.js', '/js/asset-logos.js', '/js/assets.js', '/js/ticker.js',
+      '/js/bank/app-motion.js',
+      // The gate's card is the sign-in page's form, so it is the sign-in
+      // page's script that works it.
+      ...(gate ? ['/js/bank/signin.js'] : []),
+      ...extraScripts,
+    ]),
   ].join('\n');
 }
 

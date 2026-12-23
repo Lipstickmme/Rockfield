@@ -22,11 +22,79 @@
   <link rel="icon" href="/favicon.png?v=8d290f79" type="image/png" sizes="512x512" />
   <link rel="apple-touch-icon" href="/apple-touch-icon.png?v=8777044b" />
   <link rel="stylesheet" href="/css/fonts.css?v=7d6f53d9" />
-  <link rel="stylesheet" href="/css/bank.css?v=2fe20d61" />
+  <link rel="stylesheet" href="/css/bank.css?v=be59b1eb" />
   
-  <script>(function(){var d=document.documentElement;if(!/(?:^|;\s*)rf_csrf=/.test(document.cookie)){d.className+=' rf-gone';location.replace('/signin?next='+encodeURIComponent(location.pathname+location.search));return;}d.className+=' rf-booting';})();</script>
+  <script>(function(){var d=document.documentElement;if(!/(?:^|;\s*)rf_csrf=/.test(document.cookie)){d.className+=' rf-nosession';return;}d.className+=' rf-booting';})();</script>
 </head>
 <body class="rf-app">
+
+  <div class="rf-gate" id="rf-staff-gate">
+    <div class="rf-gate-box">
+      <a class="rf-gate-brand" href="/" aria-label="Rockfield Global Bank home">
+        <img src="/assets/bank/logo-dark.png?v=0f799adb" alt="Rockfield Global Bank" width="754" height="279" />
+      </a>
+      <h1>Staff sign in</h1>
+      <p class="rf-small rf-muted">Customers, accounts, money movement and the client services desk. Your session ends after 30 minutes of inactivity.</p>
+
+      <div class="rf-card">
+        <div class="rf-card-body">
+          <form id="rf-signin-form" novalidate>
+            <div class="rf-field">
+              <label for="rf-email">Email address</label>
+              <input class="rf-input" type="email" id="rf-email" name="email" autocomplete="username" required />
+            </div>
+            <div class="rf-field">
+              <label for="rf-password">Password</label>
+              <input class="rf-input" type="password" id="rf-password" name="password" autocomplete="current-password" required />
+            </div>
+            <label class="rf-check">
+              <input type="checkbox" name="remember" />
+              <span>Keep me signed in on this device</span>
+            </label>
+            <div class="rf-notice bad rf-hide" data-form-error></div>
+            <button class="rf-btn block" type="submit" data-submit>Sign in</button>
+          </form>
+
+          <form id="rf-verify-form" class="rf-hide" novalidate>
+            <p class="rf-small rf-muted">We sent a six-digit code to <strong data-sent-to></strong>. It expires in ten minutes.</p>
+            <div class="rf-field">
+              <label class="rf-label" for="rf-code-0">Verification code</label>
+              <div class="rf-otp" data-otp>
+                <input id="rf-code-0" inputmode="numeric" maxlength="1" autocomplete="one-time-code" />
+                <input inputmode="numeric" maxlength="1" />
+                <input inputmode="numeric" maxlength="1" />
+                <input inputmode="numeric" maxlength="1" />
+                <input inputmode="numeric" maxlength="1" />
+                <input inputmode="numeric" maxlength="1" />
+              </div>
+            </div>
+            <div class="rf-devcode rf-hide" data-dev-code></div>
+            <div class="rf-notice bad rf-hide" data-form-error></div>
+            <button class="rf-btn block" type="submit" data-submit>Verify and continue</button>
+            <div class="rf-auth-alt">
+              <button type="button" class="rf-btn link" data-resend>Send a new code</button> &middot;
+              <button type="button" class="rf-btn link" data-back>Start again</button>
+            </div>
+          </form>
+        </div>
+      </div>
+
+      <div class="rf-auth-alt">
+        <a href="/forgot">Forgotten your password?</a> &middot;
+        <a href="/">Back to the site</a>
+      </div>
+
+      <div class="rf-card rf-mt rf-hide" data-demo-card>
+        <div class="rf-card-body tight rf-small">
+          <strong>Demonstration sign-ins</strong>
+          <div class="rf-spread rf-mt" style="margin-top:8px">
+            <span>Administrator &mdash; <code class="rf-mono">admin@rockfieldglobalfinance.com</code> / <code class="rf-mono">Rockfield#Admin2026</code></span>
+            <button class="rf-btn ghost sm" data-fill="admin">Use</button>
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
   <div class="rf-shell is-staff">
 
     <aside class="rf-side is-staff" id="rf-side">
@@ -798,11 +866,12 @@
   </div>
   <div class="rf-toasts" id="rf-toasts"></div>
   <script src="/js/bankname.js?v=ddb3f295" defer></script>
-  <script src="/js/bank/core.js?v=fac79189" defer></script>
+  <script src="/js/bank/core.js?v=aa89521a" defer></script>
   <script src="/js/asset-logos.js?v=93d683f2" defer></script>
   <script src="/js/assets.js?v=e762bd5e" defer></script>
   <script src="/js/ticker.js?v=ac10c561" defer></script>
   <script src="/js/bank/app-motion.js?v=1102f473" defer></script>
+  <script src="/js/bank/signin.js?v=d8416255" defer></script>
   <script src="/js/bank/console.js?v=dbb71420" defer></script>
 </body>
 </html>

@@ -1159,6 +1159,32 @@ async function withApp(env, fn) {
     sb.close();
   }
 
+  /* ---- 18. the staff console signs you in where you stand ---- */
+  {
+    const fsp = require('fs');
+    const admin = fsp.readFileSync(ROOT + '/public/admin.html', 'utf8');
+    const signin = fsp.readFileSync(ROOT + '/public/dashboard.html', 'utf8');
+
+    // /admin and /console are the same page.
+    assert.strictEqual(
+      admin, fsp.readFileSync(ROOT + '/public/console.html', 'utf8'),
+      '/admin and /console must serve the same console'
+    );
+
+    // It carries the sign-in card, and the script that works it.
+    assert.ok(admin.includes('id="rf-staff-gate"'), 'the console must carry its own sign-in card');
+    assert.ok(admin.includes('id="rf-signin-form"'), 'the card must have the sign-in form');
+    assert.ok(admin.includes('id="rf-verify-form"'), 'the card must take a two-step code');
+    assert.ok(/<script src="\/js\/bank\/signin\.js/.test(admin), 'signin.js must be on the page');
+
+    // And it does not bounce a signed-out visitor to /signin, which every
+    // other signed-in page still does.
+    assert.ok(!admin.includes("location.replace('/signin"), '/admin must not redirect to /signin');
+    assert.ok(signin.includes("location.replace('/signin"), 'the rest of the app still redirects');
+    assert.ok(admin.includes("rf-nosession"), 'the card is raised before the first paint');
+    console.log('  ok  /admin shows a staff sign-in card instead of sending anyone to /signin');
+  }
+
   console.log('\nserver suite passed');
   process.exit(0);
 })().catch((err) => {

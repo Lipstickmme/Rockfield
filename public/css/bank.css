@@ -1915,6 +1915,26 @@ a.rf-auth-brand strong { font-family: var(--rf-headline); font-weight: 500; lett
 .hs-dash-invest-v strong { display: block; font-size: 24px; font-weight: 800; letter-spacing: -.02em; }
 .hs-dash-invest-v small { color: var(--rf-ink-3); }
 html.rf-gone body { visibility: hidden; }
+
+/* The staff console's own sign-in card.
+   The page carries both the card and the console. Which one is on screen is
+   decided before the first paint by the cookie, and again by core.js once it
+   knows whose session it is - so a signed-out visitor never sees a flash of a
+   console they cannot use, and a signed-in one never sees the card. */
+.rf-gate { display: none; }
+html.rf-nosession .rf-gate { display: flex; }
+html.rf-nosession .rf-shell,
+html.rf-nosession .rf-toasts { display: none; }
+.rf-gate {
+  position: fixed; inset: 0; z-index: 60; overflow: auto;
+  align-items: center; justify-content: center; padding: 32px 20px;
+  background: var(--rf-surface-2, #f4f6fa);
+}
+.rf-gate-box { width: 100%; max-width: 408px; }
+.rf-gate-box h1 { font-family: var(--rf-headline); font-weight: 600; font-size: 30px; letter-spacing: 0; margin: 18px 0 6px; }
+.rf-gate-box > .rf-small { margin: 0 0 22px; }
+.rf-gate-box .rf-card { padding: 24px; }
+.rf-gate-brand img { width: 196px; height: auto; display: block; }
 html.rf-booting .rf-shell { visibility: hidden; animation: rf-reveal 0s linear 8s forwards; }
 html.rf-booting body::after {
   content: ""; position: fixed; left: 50%; top: 50%; width: 34px; height: 34px; margin: -17px 0 0 -17px;

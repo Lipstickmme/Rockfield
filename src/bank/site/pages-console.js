@@ -647,6 +647,9 @@ const consoleOpts = {
   sub: 'Customers, money movement and everything that has been done today.',
   active: 'console',
   staff: true,
+  // Signed out, this page shows its own staff sign-in card rather than
+  // sending anyone to /signin and back.
+  gate: true,
   content,
   extraScripts: ['/js/bank/console.js'],
   actions: `<form class="hs-staff-search" role="search" data-staff-search>

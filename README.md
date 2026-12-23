@@ -23,7 +23,7 @@ npm start        # http://localhost:3000
 | | |
 |---|---|
 | Customer sign-in | `/signin` — `demo@rockfieldglobalfinance.com` / `Bedrock#Demo2026` |
-| Staff console | `/admin` (or `/console`) — `admin@rockfieldglobalfinance.com` / `Rockfield#Admin2026` |
+| Staff console | `/admin` — staff sign in on the page itself: `admin@rockfieldglobalfinance.com` / `Rockfield#Admin2026` (`/console` is the same page) |
 | Client services desk | now a section of the staff console; the old standalone page is at `/desk` (Supabase auth) |
 
 The sign-in page carries both demonstration logins as buttons, so nothing needs

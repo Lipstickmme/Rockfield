@@ -512,6 +512,15 @@
 
     if (isApp) {
       if (!session.authenticated) {
+        // A page that carries its own sign-in card shows it here rather than
+        // sending anyone away: the staff console at /admin. The cookie check
+        // in the head has usually done this already; this is the case it
+        // cannot see, a cookie whose session the server has since ended.
+        if (qs('#rf-staff-gate')) {
+          document.documentElement.classList.remove('rf-booting');
+          document.documentElement.classList.add('rf-nosession');
+          return new Promise(() => {});
+        }
         const next = encodeURIComponent(location.pathname + location.search);
         location.replace(`/signin?next=${next}`);
         return new Promise(() => {});
@@ -569,7 +578,9 @@
 
     qsa('[data-signout]').forEach((btn) => btn.addEventListener('click', async () => {
       try { await api.post('/auth/logout'); } catch (err) { /* leaving anyway */ }
-      location.href = '/signin?reason=signed-out';
+      // Back to the door you came in by: the console's own card, or the
+      // customer sign-in page.
+      location.href = qs('#rf-staff-gate') ? location.pathname : '/signin?reason=signed-out';
     }));
 
     // Mark the current page in the sidebar even when a page was reached by a

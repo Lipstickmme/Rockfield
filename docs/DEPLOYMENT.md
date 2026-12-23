@@ -215,8 +215,8 @@ those can stay set without effect.
 ## Step 5: Open the client services desk
 
 Enquiries, live chat and inbound mail are read and answered in the staff console
-at `/admin`, under **Client services**, by anyone who signs in at `/signin` with
-a banking account whose role is `admin`. Nothing below is needed for that.
+at `/admin`, under **Client services**. Staff sign in on that page itself, with a
+banking account whose role is `admin`. Nothing below is needed for that.
 
 The rest of this step is for the older standalone desk at `/desk`, which does the
 same four jobs against Supabase Auth instead. It is still there for anyone who was
@@ -416,8 +416,8 @@ On your live URL:
 5. Open the chat, send a message. You get a reply and a notification.
 6. Reload and reopen the chat. The conversation is still there, which is what proves
    Step 4 is working.
-7. Sign in at `/signin` as staff, open **Live chat** in the console, and reply to that
-   conversation. The reply
+7. Sign in at `/admin` as staff, open **Live chat**, and reply to that conversation.
+   The reply
    appears in the widget on the public page within a few seconds, and the automatic
    responder goes quiet from then on.
 8. Email `MAILBOX_ADDRESS` and confirm it arrives at `FORWARD_TO`.
@@ -632,9 +632,10 @@ Staff need only the first of the two. The console at `/admin` now holds every
 staff job - customers, accounts, money, and the enquiries, applications, chat and
 mailbox the desk used to own - so the second login is optional.
 
-There is no separate console login. `/admin` (and `/console`, the same page) is a
-page inside online banking: sign in at `/signin` with an account whose role is
-`admin`. A customer who types either is sent back to their dashboard.
+`/admin` (and `/console`, the same page) carries its own staff sign-in card, so
+staff never go through `/signin`. It is still the bank's own login underneath:
+the same `bank_users` account, the same password and the same two-step code. An
+account whose role is not `admin` lands on its dashboard instead.
 
 ## Troubleshooting
 
