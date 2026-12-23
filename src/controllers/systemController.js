@@ -223,6 +223,31 @@ exports.health = async (req, res) => {
 
   const warnings = [];
 
+  /*
+   * The one failure that looks like a wrong password and is not.
+   *
+   * Without Supabase the bank keeps its records in JSON files, and on a
+   * serverless host the only writable directory is /tmp, which belongs to a
+   * single invocation. So seeding builds a bank on one machine and the sign-in
+   * that follows lands on another, with nothing in it. There is no error
+   * anywhere: the administrator simply does not exist on the machine that was
+   * asked, and the sign-in says the email and password do not match - which is
+   * true, and tells the operator nothing about why.
+   *
+   * It is first in the list because every other warning here is survivable and
+   * this one means nothing at all persists.
+   */
+  if (!url && !service && config.isDeployed()) {
+    warnings.push(
+      'This looks like a deployment and Supabase is not configured, so the bank is keeping its records in files. '
+      + 'On a serverless host those files live in /tmp, which is wiped between requests and is not shared between instances. '
+      + 'Nothing persists: accounts seeded by one request are gone by the next, so signing in as the administrator fails with '
+      + '"email and password do not match" even when the password is right. '
+      + `Set a project URL and a service-role key (${config.ACCEPTED_NAMES.supabaseUrl[0]} and ${config.ACCEPTED_NAMES.supabaseServiceRoleKey[0]}), `
+      + 'run supabase/migrations/0003_bank.sql, then open /api/health?seed=1 once.'
+    );
+  }
+
   if (url && !service) {
     warnings.push(
       'SUPABASE_URL is set but SUPABASE_SERVICE_ROLE_KEY is not. Enquiries cannot be written; the server falls back to local files, which do not persist on Vercel.'
