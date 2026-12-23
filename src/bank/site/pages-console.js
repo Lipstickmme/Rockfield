@@ -505,6 +505,39 @@ const content = `
               </section>
 
               <section class="rf-card">
+                <div class="rf-card-head"><h3>What the telephone line says</h3></div>
+                <div class="rf-card-body">
+                  <p class="rf-small rf-muted">Every word the automated line speaks, read fresh on each call - a change here is live on the next call, with no deploy. Leave a box empty to go back to the wording we ship. You can use <code>{bank}</code>, <code>{email}</code>, <code>{phone}</code> and <code>{last4}</code>, and they are filled in as it speaks.</p>
+
+                  <h4 class="rf-sub">Getting through</h4>
+                  <div class="rf-field"><label for="v-greeting">Greeting</label><textarea class="rf-input rf-voice-line" id="v-greeting" name="voice.greeting" rows="2"></textarea><div class="hint">Said first, before the first question.</div></div>
+                  <div class="rf-field"><label for="v-askAccount">Asking for the account digits</label><textarea class="rf-input rf-voice-line" id="v-askAccount" name="voice.askAccount" rows="2"></textarea></div>
+                  <div class="rf-field"><label for="v-askBirthday">Asking for the birthday</label><textarea class="rf-input rf-voice-line" id="v-askBirthday" name="voice.askBirthday" rows="2"></textarea></div>
+                  <div class="rf-field"><label for="v-retry">A wrong answer</label><textarea class="rf-input rf-voice-line" id="v-retry" name="voice.retry" rows="2"></textarea><div class="hint">Never say which half was wrong: that turns the line into a way of testing account numbers on their own.</div></div>
+                  <div class="rf-field"><label for="v-exhausted">Out of tries</label><textarea class="rf-input rf-voice-line" id="v-exhausted" name="voice.exhausted" rows="2"></textarea></div>
+                  <div class="rf-field"><label for="v-lockedOut">Set aside after too many wrong answers</label><textarea class="rf-input rf-voice-line" id="v-lockedOut" name="voice.lockedOut" rows="2"></textarea></div>
+                  <div class="rf-field"><label for="v-ambiguous">The digits fit more than one customer</label><textarea class="rf-input rf-voice-line" id="v-ambiguous" name="voice.ambiguous" rows="2"></textarea><div class="hint">Nothing is read out in this case, so this message is all the caller gets.</div></div>
+
+                  <h4 class="rf-sub">When the bank has stopped the account</h4>
+                  <p class="rf-small rf-muted">Said only to a caller who has already given the right digits and the right birthday, so it tells them nothing they could not have got by hearing the balance. No balance is read out for any of these.</p>
+                  <div class="rf-field"><label for="v-suspended">Customer suspended</label><textarea class="rf-input rf-voice-line" id="v-suspended" name="voice.suspended" rows="2"></textarea></div>
+                  <div class="rf-field"><label for="v-closed">Closed</label><textarea class="rf-input rf-voice-line" id="v-closed" name="voice.closed" rows="2"></textarea></div>
+                  <div class="rf-field"><label for="v-frozen">Account frozen</label><textarea class="rf-input rf-voice-line" id="v-frozen" name="voice.frozen" rows="2"></textarea></div>
+                  <div class="rf-field"><label for="v-restricted">Account restricted</label><textarea class="rf-input rf-voice-line" id="v-restricted" name="voice.restricted" rows="2"></textarea></div>
+                  <div class="rf-field"><label for="v-dormant">Account dormant</label><textarea class="rf-input rf-voice-line" id="v-dormant" name="voice.dormant" rows="2"></textarea></div>
+                  <div class="rf-field"><label for="v-pending">Not open yet</label><textarea class="rf-input rf-voice-line" id="v-pending" name="voice.pending" rows="2"></textarea></div>
+
+                  <h4 class="rf-sub">Finishing, and when things go wrong</h4>
+                  <div class="rf-field"><label for="v-another">Offering another account</label><textarea class="rf-input rf-voice-line" id="v-another" name="voice.another" rows="2"></textarea></div>
+                  <div class="rf-field"><label for="v-goodbye">Signing off</label><textarea class="rf-input rf-voice-line" id="v-goodbye" name="voice.goodbye" rows="2"></textarea></div>
+                  <div class="rf-field"><label for="v-silence">Nothing was keyed in</label><textarea class="rf-input rf-voice-line" id="v-silence" name="voice.silence" rows="2"></textarea></div>
+                  <div class="rf-field"><label for="v-lost">The call lost its place</label><textarea class="rf-input rf-voice-line" id="v-lost" name="voice.lost" rows="2"></textarea></div>
+                  <div class="rf-field"><label for="v-unavailable">The line cannot reach the bank</label><textarea class="rf-input rf-voice-line" id="v-unavailable" name="voice.unavailable" rows="2"></textarea></div>
+                  <div class="rf-field"><label for="v-refused">The call cannot be taken</label><textarea class="rf-input rf-voice-line" id="v-refused" name="voice.refused" rows="2"></textarea></div>
+                </div>
+              </section>
+
+              <section class="rf-card">
                 <div class="rf-card-head"><h3>Investments</h3></div>
                 <div class="rf-card-body">
                   <div class="rf-switch"><span class="t">Investments and Convert to assets<small>The Invest page, every Convert button, the price ticker and the Investments tab here. Off by default.</small></span><input type="checkbox" name="investEnabled" /></div>

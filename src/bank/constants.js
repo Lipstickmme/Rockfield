@@ -181,6 +181,62 @@ const US_STATES = [
  * Money is in cents everywhere. Floating point dollars do not survive a
  * ledger.
  */
+/**
+ * What the telephone line says, by default.
+ *
+ * Kept as data, not as strings scattered through the controller, because
+ * every one of these is a sentence somebody reads aloud to a customer and the
+ * person who should get to choose the words is the bank, not this file.
+ *
+ * On the blocked-account messages. The line says nothing about an account's
+ * state until the caller has given the right four digits AND the right
+ * birthday, so these are spoken only to somebody who has already identified
+ * the account. That is the same bar the balance itself is behind, so saying
+ * "there is a hold on this account" gives away nothing that reading the
+ * balance would not have. What it buys is a customer who rings up about a
+ * frozen account being told so, instead of being told their own details are
+ * wrong - which is what the line used to do, and which sends them round the
+ * houses before they think to call a person.
+ *
+ * No balance is read out for any of them. An account the bank has stopped is
+ * an account where the figure is not the answer to the caller's real problem.
+ */
+const VOICE_MESSAGES = {
+  // The call opens with this, then the first question.
+  greeting: 'Welcome to {bank}.',
+  askAccount: 'Please key in the last four digits of your account number.',
+  askBirthday: 'Thank you. Now key in your date of birth as four digits: two for the month and two for the day.',
+
+  // Said before the question is asked again. It never says which half was
+  // wrong: that would make the line a way of testing account numbers alone.
+  retry: 'Those details did not match.',
+  // The last try is used up.
+  exhausted: 'We could not match those details. For your security, please use online banking or email us. Goodbye.',
+  // Too many wrong answers, earlier in the day.
+  lockedOut: 'These details have been set aside for your security. Please use online banking or email us. Goodbye.',
+  // The four digits and the birthday fit more than one customer.
+  ambiguous: 'Those details match more than one account, so we cannot read a balance out on this line. Please use online banking, or speak to us, and we will help. Goodbye.',
+
+  // The account is found, and the bank has stopped it. One per state the
+  // console can put an account or a customer into.
+  suspended: 'There is a hold on this account and we cannot read a balance out on this line. Please speak to us and we will sort it out. Goodbye.',
+  closed: 'This account is closed, so there is no balance to read out. If that is not what you expected, please speak to us. Goodbye.',
+  frozen: 'This account is frozen, so we cannot read a balance out on this line. Please speak to us and we will sort it out. Goodbye.',
+  restricted: 'There is a restriction on this account and we cannot read a balance out on this line. Please speak to us and we will sort it out. Goodbye.',
+  dormant: 'This account is dormant. Please speak to us to use it again. Goodbye.',
+  pending: 'This account is not open yet. Please speak to us if you were expecting it to be. Goodbye.',
+
+  // After the balance.
+  another: 'For another account, press one. Otherwise you may hang up.',
+  goodbye: 'Thank you for banking with {bank}. Goodbye.',
+
+  // The call going wrong rather than the caller.
+  silence: 'We did not hear anything. Goodbye.',
+  lost: 'We could not follow that. Please call again. Goodbye.',
+  unavailable: 'This line is not available right now. Please try again later. Goodbye.',
+  refused: 'We cannot take this call. Goodbye.',
+};
+
 const DEFAULT_SETTINGS = {
   bankName: BANK.name,
   routingNumber: BANK.routingNumber,
@@ -254,6 +310,22 @@ const DEFAULT_SETTINGS = {
   // the reason most people will have an SMS provider at all. 'all': every
   // alert the customer has switched on. See src/bank/sms.js.
   smsScope: 'otp',
+
+  /*
+   * What the telephone line says.
+   *
+   * Every word the automated line speaks is here rather than in the code, so
+   * an operator can change the wording - for tone, for a second brand, for a
+   * regulator who wants a particular sentence said - without a deployment.
+   * A blank field falls back to the default below, so clearing one restores
+   * it rather than leaving the line silent.
+   *
+   * Four placeholders are filled in when the line speaks: {bank} the bank's
+   * name, {email} the support address, {phone} the published number, and
+   * {last4} the four digits the caller keyed, which is only ever the four
+   * they themselves just gave.
+   */
+  voice: { ...VOICE_MESSAGES },
 };
 
 /** Security questions offered at enrollment. */
@@ -321,6 +393,7 @@ const DOCUMENT_KINDS = [
 ];
 
 module.exports = {
+  VOICE_MESSAGES,
   BANK,
   PRODUCTS,
   ACCOUNT_TYPES,

@@ -430,6 +430,24 @@ who have already keyed them correctly. An ambiguous call is written to the
 activity log as `voice.ambiguous`, because it means somebody rang up and could
 not be helped.
 
+**Changing what it says.** Every word the line speaks is in the staff console
+under Settings, in *What the telephone line says* - the greeting, each
+question, the wrong-answer line, the sign-off, and one message for each state
+the bank can put an account into. It is read fresh on every call, so a change
+is live on the next one with no deploy. Leave a box empty to go back to the
+wording that ships. Four placeholders are filled in as it speaks: `{bank}`,
+`{email}`, `{phone}` and `{last4}`.
+
+**When an account is stopped, the caller is told so.** A customer whose
+account is frozen, restricted, dormant, closed, suspended or not yet open
+keys in the right details and hears what is actually wrong, instead of being
+told their details do not match and going off to hunt for a mistake that is
+not theirs. No balance is read out in any of those cases, each one writes a
+`voice.blocked` row to the activity log, and the customer's own state - a
+suspension - outranks the account's. It is said only once both halves of the
+right answer are in, so it reveals nothing that reading the balance would
+not have.
+
 **It is knowledge-based verification, and the shorter form is weaker.** Four
 digits and a day of the year is around twenty-two bits, and somebody attacking
 it is not after one named customer but any customer at all, so the odds improve

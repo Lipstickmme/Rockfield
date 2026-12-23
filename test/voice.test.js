@@ -71,6 +71,20 @@ async function call(base, url, fields, { signed = true, skewSeconds = 0 } = {}) 
   return { status: res.status, type: res.headers.get('content-type') || '', body: await res.text() };
 }
 
+/**
+ * Only what the caller actually hears.
+ *
+ * Assertions about the wording have to run against this and not the whole
+ * TeXML: the <Gather> action carries the sealed call state, which is random
+ * base64url and will now and then contain a run of digits or a word that an
+ * assertion about speech did not mean to match.
+ */
+const spoken = (texml) => [...texml.matchAll(/<Say[^>]*>([\s\S]*?)<\/Say>/g)]
+  .map((m) => m[1])
+  .join(' ')
+  .replace(/&apos;/g, "'").replace(/&amp;/g, '&').replace(/&quot;/g, '"')
+  .replace(/&lt;/g, '<').replace(/&gt;/g, '>');
+
 /** The action URL out of a <Gather>. */
 function actionOf(texml) {
   const match = /action="([^"]+)"/.exec(texml);
@@ -178,8 +192,8 @@ function actionOf(texml) {
       assert.match(res.body, new RegExp(voice.moneyToWords(account.balance).replace(/[.*+?^${}()|[\]\\]/g, '\\$&')));
       assert.match(res.body, new RegExp(voice.digitsToWords(last4)),
         'and says which account, by its last four');
-      assert.doesNotMatch(res.body, /\d{4,}/, 'nothing is spoken as a bare number');
-      assert.doesNotMatch(res.body, new RegExp(customer.last_name || 'zzzz', 'i'), 'the customer is never named aloud');
+      assert.doesNotMatch(spoken(res.body), /\d{4,}/, 'nothing is spoken as a bare number');
+      assert.doesNotMatch(spoken(res.body), new RegExp(customer.last_name || 'zzzz', 'i'), 'the customer is never named aloud');
       assert.match(res.body, /For another account, press one/);
     });
 
@@ -300,14 +314,78 @@ function actionOf(texml) {
       assert.match(res.body, /<Gather/, 'one number being set aside does not close the line');
     });
 
-    await check('a closed account is the same answer as a wrong number', async () => {
-      await db.accounts.update(account.id, { status: 'closed' });
-      const start = await call(base, '/api/telnyx/voice', { CallSid: 'c-4', From: '+16145550202', Direction: 'inbound' });
-      const entered = await call(base, actionOf(start.body), { CallSid: 'c-4', Digits: last4 });
-      const answered = await call(base, actionOf(entered.body), { CallSid: 'c-4', Digits: birthday });
-      assert.doesNotMatch(answered.body, /dollars/);
-      assert.match(answered.body, /did not match/i);
+    await check('a stopped account is told why, rather than told it is wrong', async () => {
+      /*
+       * The behaviour this replaced: any account the bank had halted was
+       * treated as digits that matched nothing, so a customer whose account
+       * was frozen keyed in the right details and was told they were wrong,
+       * and went off hunting for a mistake that was not theirs.
+       *
+       * It is said only once both halves of the right answer are in, which is
+       * the same bar the balance sits behind, so it gives nothing away that
+       * reading the balance would not have.
+       */
+      const settingsLib = require(path.join(ROOT, 'src/bank/settings'));
+      const words = (await settingsLib.get()).voice;
+
+      const ask = async (id) => {
+        const start = await call(base, '/api/telnyx/voice', { CallSid: id, From: '+16145550202', Direction: 'inbound' });
+        const entered = await call(base, actionOf(start.body), { CallSid: id, From: '+16145550202', Digits: last4 });
+        return (await call(base, actionOf(entered.body), { CallSid: id, From: '+16145550202', Digits: birthday })).body;
+      };
+
+      for (const [state, key] of [['frozen', 'frozen'], ['restricted', 'restricted'], ['dormant', 'dormant'], ['closed', 'closed']]) {
+        await db.accounts.update(account.id, { status: state });
+        const said = await ask(`c-s-${state}`);
+        assert.match(said, new RegExp(words[key].split('.')[0].replace(/[.*+?^${}()|[\]\\]/g, '\\$&'), 'i'),
+          `an account marked ${state} is told so`);
+        assert.doesNotMatch(said, /dollars/, `and no balance is read out for a ${state} account`);
+        assert.doesNotMatch(said, /did not match/i, 'and it is not called a wrong answer');
+        assert.match(said, /<Hangup\/>/);
+      }
       await db.accounts.update(account.id, { status: 'active' });
+
+      // The customer's own state outranks the account's: somebody whose whole
+      // relationship is suspended should hear that, not that one account of
+      // theirs is dormant.
+      await db.accounts.update(account.id, { status: 'dormant' });
+      await db.users.update(customer.id, { status: 'suspended' });
+      const said = await ask('c-s-user');
+      assert.match(said, /hold on this account/i, 'the customer being suspended is what is said');
+      assert.doesNotMatch(said, /dormant/i);
+      await db.users.update(customer.id, { status: 'active' });
+      await db.accounts.update(account.id, { status: 'active' });
+
+      const logged = await db.activity.find({ action: 'voice.blocked' });
+      assert.strictEqual(logged.length, 5, 'each one is on the record, so staff can see who rang about what');
+      assert.strictEqual(logged[0].channel, 'phone');
+    });
+
+    await check('an operator can change what the line says, without a deploy', async () => {
+      const settingsLib = require(path.join(ROOT, 'src/bank/settings'));
+      await settingsLib.save({
+        voice: {
+          greeting: 'Thank you for calling {bank}, open all hours.',
+          frozen: 'The account ending {last4} is on hold. Ring {email} about it. Goodbye.',
+        },
+      });
+      try {
+        const start = await call(base, '/api/telnyx/voice', { CallSid: 'c-w1', From: '+16145550404', Direction: 'inbound' });
+        assert.match(start.body, /open all hours/, 'the new greeting is spoken');
+        assert.match(start.body, /Rockfield/, 'and {bank} is still filled in');
+
+        await db.accounts.update(account.id, { status: 'frozen' });
+        const entered = await call(base, actionOf(start.body), { CallSid: 'c-w1', From: '+16145550404', Digits: last4 });
+        const said = (await call(base, actionOf(entered.body), { CallSid: 'c-w1', From: '+16145550404', Digits: birthday })).body;
+        assert.match(said, new RegExp(`ending ${last4}`), '{last4} is filled in with what the caller keyed');
+        assert.match(said, /@/, 'and {email} with the support address');
+        await db.accounts.update(account.id, { status: 'active' });
+      } finally {
+        // Blank restores the built-in wording rather than silencing the line.
+        await settingsLib.save({ voice: { greeting: '', frozen: '' } });
+      }
+      const back = await call(base, '/api/telnyx/voice', { CallSid: 'c-w2', From: '+16145550405', Direction: 'inbound' });
+      assert.match(back.body, /Welcome to/, 'clearing a message puts the default back');
     });
 
     await check('digits guessed at from several numbers are set aside themselves', async () => {

@@ -29,6 +29,7 @@ const { asyncHandler, fail, toCents, trimmed, money, page, csv } = require('../.
 const {
   BANK, PRODUCTS, ACCOUNT_TYPES, CATEGORIES, TRANSACTION_METHODS,
   US_STATES, SECURITY_QUESTIONS, DOCUMENT_KINDS, REJECTION_REASONS, ALERT_TYPES,
+  VOICE_MESSAGES,
 } = require('../../bank/constants');
 
 const nowIso = () => new Date().toISOString();
@@ -1165,6 +1166,24 @@ const updateSettings = asyncHandler(async (req, res) => {
       });
     }
   }
+  /*
+   * What the telephone line says. Staff-editable text that a machine reads
+   * aloud to customers, so it is bounded on the way in: only the keys the
+   * line actually speaks, each a short string.
+   *
+   * It cannot break the TeXML - every spoken line is XML-escaped where it is
+   * written - but an unbounded field here would be an unbounded <Say>, which
+   * is a caller held on the telephone listening to somebody's paste.
+   */
+  if (incoming.voice && typeof incoming.voice === 'object') {
+    const clean = {};
+    Object.keys(VOICE_MESSAGES).forEach((key) => {
+      if (!(key in incoming.voice)) return;
+      clean[key] = String(incoming.voice[key] == null ? '' : incoming.voice[key]).trim().slice(0, 400);
+    });
+    incoming.voice = clean;
+  }
+
   const saved = await settingsLib.save(incoming);
   await audit.log({
     action: 'admin.settings_updated', category: 'admin', req, severity: 'notice',

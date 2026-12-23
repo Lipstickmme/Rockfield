@@ -1387,6 +1387,12 @@
     set('holdTransfersForReview', s.holdTransfersForReview);
     set('maintenanceMode', s.maintenanceMode);
     set('smsScope', s.smsScope || 'otp');
+
+    // What the telephone line says. The names are voice.<key>, so a new line
+    // added to the page needs nothing here or on submit.
+    qsa('[name^="voice."]', form).forEach((el) => {
+      el.value = (s.voice && s.voice[el.name.slice(6)]) || '';
+    });
     set('investEnabled', s.investEnabled);
     const codeField = qs('[data-invest-code]', form);
     // Already on: nothing to unlock, so the code box is out of the way.
@@ -1446,6 +1452,12 @@
         investEnabled: Boolean(values.investEnabled),
         investUnlockCode: (values.investUnlockCode || '').trim(),
         holdThresholdCents: Math.round(Number(values.holdThresholdCents || 0) * 100),
+        smsScope: values.smsScope === 'all' ? 'all' : 'otp',
+        // Sent whether or not it was touched, empty included: an empty one is
+        // how an operator puts the wording we ship back.
+        voice: Object.fromEntries(
+          qsa('[name^="voice."]', form).map((el) => [el.name.slice(6), (el.value || '').trim()])
+        ),
         limits,
         fees,
       });

@@ -2457,3 +2457,19 @@ html:not(.rf-invest-on) .rf-app .rf-invest-only { display: none !important; }
 .rf-reveal:hover { color: var(--rf-navy, #12477f); }
 .rf-reveal:focus-visible { outline: 2px solid var(--rf-brass, #b8914a); outline-offset: -2px; }
 @media (prefers-reduced-motion: reduce) { .rf-reveal { transition: none; } }
+
+/* A subheading inside a settings card, where one card covers several groups
+   of fields - the telephone wording, which runs to nineteen of them. */
+.rf-sub {
+  margin: 22px 0 10px;
+  font: 600 11px/1 var(--rf-sans);
+  letter-spacing: .14em; text-transform: uppercase;
+  color: var(--rf-ink-3);
+}
+.rf-sub:first-of-type { margin-top: 14px; }
+
+/* Spoken lines: a sentence or two, so two rows and no horizontal scroll. */
+textarea.rf-voice-line {
+  min-height: 58px; resize: vertical; line-height: 1.5;
+  font: 400 13px/1.5 var(--rf-sans);
+}

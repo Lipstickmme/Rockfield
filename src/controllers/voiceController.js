@@ -42,7 +42,8 @@ const sms = require('../bank/sms');
 const voice = require('../bank/voice');
 const config = require('../utils/config');
 const telnyx = require('../utils/telnyxSignature');
-const { BANK, ACCOUNT_TYPES } = require('../bank/constants');
+const { BANK, ACCOUNT_TYPES, VOICE_MESSAGES } = require('../bank/constants');
+const contact = require('../bank/contact');
 
 const { xmlEscape } = voice;
 
@@ -134,14 +135,55 @@ function nextUrl(step, state) {
   return url.toString();
 }
 
-function gather({ step, state, digits, prompt }) {
+function gather({ say_, step, state, digits, prompt }) {
   const action = xmlEscape(nextUrl(step, state));
   return `<Gather input="dtmf" numDigits="${digits}" timeout="10" finishOnKey="#" action="${action}" method="POST">`
     + `${say(prompt)}</Gather>`
-    + `${say('We did not hear anything. Goodbye.')}<Hangup/>`;
+    + `${say(say_('silence'))}<Hangup/>`;
 }
 
 /* --------------------------------------------------------------- prompts --- */
+
+/**
+ * The words the line says, as the operator has them.
+ *
+ * Read from settings on every call rather than cached here, so a wording
+ * change at the console is live on the next call instead of the next deploy.
+ * A blank or missing field falls back to the built-in sentence: clearing a
+ * box at the console restores the default rather than leaving a silent gap
+ * where a customer is owed an explanation.
+ */
+async function phrases() {
+  let cfg = {};
+  try {
+    cfg = await settings.get();
+  } catch (err) {
+    console.warn('[rockfield] voice: settings unreadable, speaking the defaults:', err.message);
+  }
+  const stored = (cfg && cfg.voice) || {};
+  const details = (() => {
+    try { return contact.current(); } catch (err) { return {}; }
+  })();
+  const fill = {
+    bank: cfg.bankName || BANK.name,
+    email: details.email || BANK.email || '',
+    phone: details.phone || '',
+  };
+
+  return function say_(key, extra = {}) {
+    const raw = String(stored[key] == null || String(stored[key]).trim() === ''
+      ? VOICE_MESSAGES[key]
+      : stored[key]);
+    const values = { ...fill, ...extra };
+    return raw
+      .replace(/\{(\w+)\}/g, (whole, name) => (name in values ? String(values[name]) : whole))
+      // An operator who removes the one piece of a sentence a placeholder was
+      // holding up can leave two spaces or a stray comma behind it.
+      .replace(/\s+/g, ' ')
+      .replace(/\s+([.,;!?])/g, '$1')
+      .trim();
+  };
+}
 
 async function bankName() {
   try {
@@ -151,27 +193,26 @@ async function bankName() {
   }
 }
 
-function askForAccount(res, call, attempts, intro = '') {
-  // "four", not "4": the length is read aloud, and a synthesised voice handed
-  // a numeral has to guess whether it is a count or a number being dictated.
-  const prompt = `${intro ? `${intro} ` : ''}Please key in the last ${voice.integerToWords(voice.ACCOUNT_LAST4)} digits of your account number.`;
+function askForAccount(res, say_, call, attempts, intro = '') {
   texml(res, gather({
+    say_,
     step: 'account',
     state: { callId: call.id, from: call.from, attempts, phase: 'account' },
     digits: voice.ACCOUNT_LAST4,
-    prompt,
+    prompt: [intro, say_('askAccount')].filter(Boolean).join(' '),
   }));
 }
 
-function askForBirthday(res, state) {
+function askForBirthday(res, say_, state) {
   texml(res, gather({
+    say_,
     step: 'birthday',
     state: { ...state, phase: 'birthday' },
     digits: voice.BIRTHDAY_DIGITS,
     // Month first, because this is a US bank; voice.readBirthday takes the
     // other order too, so a caller who keys the day first is not turned away.
     // The year is not asked for - see readBirthday for why.
-    prompt: 'Thank you. Now key in your date of birth as four digits: two for the month and two for the day.',
+    prompt: say_('askBirthday'),
   }));
 }
 
@@ -181,13 +222,11 @@ function askForBirthday(res, state) {
  * The caller is told only that it did not match - never which half was wrong,
  * which would turn the line into a way of testing account numbers on their own.
  */
-function wrongAnswer(res, state, call) {
+function wrongAnswer(res, say_, state, call) {
   noteFailure(call.from || ANONYMOUS, guessKey(state));
   const attempts = Number(state.attempts || 0) + 1;
-  if (attempts >= voice.MAX_ATTEMPTS) {
-    return hangUp(res, 'We could not match those details. For your security, please use online banking or email us. Goodbye.');
-  }
-  return askForAccount(res, call, attempts, 'Those details did not match.');
+  if (attempts >= voice.MAX_ATTEMPTS) return hangUp(res, say_('exhausted'));
+  return askForAccount(res, say_, call, attempts, say_('retry'));
 }
 
 /* --------------------------------------------------------------- lookups --- */
@@ -208,16 +247,44 @@ function wrongAnswer(res, state, call) {
 const guessKey = (state) => (state.last4 ? `digits:${state.last4}` : '');
 
 /**
- * The accounts behind four digits and a birthday.
+ * Why the bank will not read this account out, or '' if it will.
+ *
+ * The customer's state is asked about first: somebody whose whole
+ * relationship is suspended should hear that, not that one of their accounts
+ * is dormant. Only the states the console can actually set are listed, and
+ * anything unrecognised falls back to the suspended wording, because an
+ * account in a state nobody here has heard of is one to put a person on.
+ */
+function blockedBecause({ account, user }) {
+  const customer = String(user.status || '').toLowerCase();
+  if (customer === 'closed') return 'closed';
+  if (customer === 'pending') return 'pending';
+  if (customer && customer !== 'active') return 'suspended';
+
+  const state = String(account.status || '').toLowerCase();
+  if (state === 'active') return '';
+  if (['closed', 'frozen', 'restricted', 'dormant'].includes(state)) return state;
+  return 'suspended';
+}
+
+/** Something to put an account in front of the other when both are blocked. */
+const BLOCK_ORDER = ['suspended', 'frozen', 'restricted', 'pending', 'dormant', 'closed'];
+
+/**
+ * The accounts behind four digits and a birthday, whatever state they are in.
  *
  * A full account number named one account. Four digits do not: in a bank of
  * any size, plenty of accounts end the same way, and some of those will share
  * a birthday with each other. So this returns a list, and the caller above
  * decides what to do about its length.
  *
- * Both halves still have to be right, and both the account and the customer
- * have to be in good standing. A closed account, or a suspended customer, is
- * the same answer as digits that match nothing: an empty list.
+ * It no longer filters out stopped accounts. It used to, which meant a
+ * customer whose account was frozen keyed in the right details and was told
+ * they were wrong - sending them away to hunt for a mistake that was not
+ * theirs. They are found here and the reason is carried on the match, so the
+ * step above can say what is actually going on. Nothing is given away by
+ * that: it is said only to somebody who has already produced both halves of
+ * the right answer, which is the same bar the balance sits behind.
  *
  * `callerNumber` is not a credential and is never treated as one - caller ID
  * is forgeable, and a line that trusted it would be worse than one that
@@ -225,7 +292,7 @@ const guessKey = (state) => (state.last4 ? `digits:${state.last4}` : '');
  */
 async function findAccounts(last4, birthdays, callerNumber) {
   const suffix = String(last4 || '');
-  const accounts = (await db.accounts.find({ status: 'active' }))
+  const accounts = (await db.accounts.find({}))
     .filter((account) => String(account.account_number || '').endsWith(suffix));
   if (!accounts.length) return [];
 
@@ -238,27 +305,32 @@ async function findAccounts(last4, birthdays, callerNumber) {
   const matches = [];
   for (const account of accounts) {
     const user = await userFor(account.user_id);
-    if (!user || user.status !== 'active') continue;
+    if (!user) continue;
     if (!birthdays.includes(voice.birthdayOf(user.date_of_birth))) continue;
-    matches.push({ account, user });
+    const match = { account, user };
+    match.blocked = blockedBecause(match);
+    matches.push(match);
   }
-  if (matches.length < 2) return matches;
+
+  const open = matches.filter((m) => !m.blocked);
+  if (open.length < 2) return open.length === 1 ? open : matches;
 
   /*
-   * More than one. Before giving up, see whether the call is coming from a
-   * number one of these customers has on file - a customer ringing from their
-   * own mobile is the ordinary case, and it settles the tie honestly.
+   * More than one account it would actually read out. Before giving up, see
+   * whether the call is coming from a number one of these customers has on
+   * file - a customer ringing from their own mobile is the ordinary case, and
+   * it settles the tie honestly.
    *
    * This narrows; it never widens. A forged caller ID can only pick out an
    * account that already matched the digits keyed in, so it buys an attacker
    * nothing they did not already have.
    */
   const from = sms.toE164(callerNumber);
-  if (!from) return matches;
-  const onFile = matches.filter(({ user }) => (
+  if (!from) return open;
+  const onFile = open.filter(({ user }) => (
     sms.toE164(user.mobile) === from || sms.toE164(user.phone) === from
   ));
-  return onFile.length === 1 ? onFile : matches;
+  return onFile.length === 1 ? onFile : open;
 }
 
 /** What the line reads out, and in what order. */
@@ -316,10 +388,13 @@ function checkSignature(req) {
 }
 
 async function handle(req, res) {
+  let say_ = (key) => String(VOICE_MESSAGES[key] || '').replace('{bank}', BANK.name);
   try {
+    say_ = await phrases();
+
     if (!process.env.BANK_ENCRYPTION_KEY) {
       console.error('[rockfield] voice line: BANK_ENCRYPTION_KEY is not set, so a call cannot be held between steps');
-      return hangUp(res, 'This line is not available right now. Please try again later. Goodbye.');
+      return hangUp(res, say_('unavailable'));
     }
 
     const signature = checkSignature(req);
@@ -339,40 +414,38 @@ async function handle(req, res) {
     const digits = String((req.body && (req.body.Digits || req.body.digits)) || '').replace(/\D/g, '');
 
     if (step === 'start') {
-      if (!call.id) return hangUp(res, 'We cannot take this call. Goodbye.');
-      if (call.direction && !/^inbound$/i.test(call.direction)) return hangUp(res, 'We cannot take this call. Goodbye.');
+      if (!call.id) return hangUp(res, say_('refused'));
+      if (call.direction && !/^inbound$/i.test(call.direction)) return hangUp(res, say_('refused'));
       if (lockedOut(call.from || ANONYMOUS)) {
         await audit.log({
           action: 'voice.locked_out', category: 'security', severity: 'warning', req,
           detail: `Too many failed telephone verifications from ${call.from || 'an unknown number'}`,
         });
-        return hangUp(res, 'This number has been set aside for your security. Please use online banking or email us. Goodbye.');
+        return hangUp(res, say_('lockedOut'));
       }
-      return askForAccount(res, call, 0, `Welcome to ${await bankName()}.`);
+      return askForAccount(res, say_, call, 0, say_('greeting'));
     }
 
     const state = voice.open(req.query.state, call.id, process.env.BANK_ENCRYPTION_KEY);
-    if (!state || state.phase !== step) {
-      return hangUp(res, 'We could not follow that. Please call again. Goodbye.');
-    }
+    if (!state || state.phase !== step) return hangUp(res, say_('lost'));
     // The calling number travels sealed with the rest of the call, so a later
     // step cannot be made to look as if it came from somewhere else.
     const sealedCall = { id: state.callId, from: state.from || call.from, direction: call.direction };
 
     if (step === 'account') {
-      if (digits.length !== voice.ACCOUNT_LAST4) return wrongAnswer(res, state, sealedCall);
-      return askForBirthday(res, { ...state, last4: digits });
+      if (digits.length !== voice.ACCOUNT_LAST4) return wrongAnswer(res, say_, state, sealedCall);
+      return askForBirthday(res, say_, { ...state, last4: digits });
     }
 
     if (step === 'birthday') {
       const birthdays = voice.readBirthday(digits);
-      if (!birthdays.length) return wrongAnswer(res, state, sealedCall);
+      if (!birthdays.length) return wrongAnswer(res, say_, state, sealedCall);
 
       // The digits are only a lockout key once both halves are in: keying four
       // digits and hanging up should not be able to set anyone's account aside.
       const guessed = { ...state, birthday: birthdays[0] };
       if (lockedOut(sealedCall.from || ANONYMOUS, guessKey(guessed))) {
-        return hangUp(res, 'These details have been set aside for your security. Please use online banking or email us. Goodbye.');
+        return hangUp(res, say_('lockedOut'));
       }
 
       let matches;
@@ -380,10 +453,10 @@ async function handle(req, res) {
         matches = await findAccounts(state.last4, birthdays, sealedCall.from);
       } catch (err) {
         console.error('[rockfield] voice balance lookup failed:', err.message);
-        return hangUp(res, 'We cannot reach your account right now. Please try again later. Goodbye.');
+        return hangUp(res, say_('unavailable'));
       }
 
-      if (!matches.length) return wrongAnswer(res, guessed, sealedCall);
+      if (!matches.length) return wrongAnswer(res, say_, guessed, sealedCall);
 
       /*
        * Four digits and a birthday fitting more than one customer is the price
@@ -395,24 +468,44 @@ async function handle(req, res) {
        * It is not counted as a wrong answer: these details were, as far as the
        * line can tell, right.
        */
-      if (matches.length > 1) {
+      if (matches.length > 1 && matches.some((m) => !m.blocked)) {
         await audit.log({
           action: 'voice.ambiguous', category: 'security', severity: 'warning', req,
           detail: `Account ending ${state.last4} with that birthday fits ${matches.length} customers; nothing was read out`,
           meta: { from: sealedCall.from || '', callId: sealedCall.id || '' },
         }).catch(() => {});
-        return hangUp(res, 'Those details match more than one account, so we cannot read a balance out on this line. '
-          + 'Please use online banking, or speak to us, and we will help. Goodbye.');
+        return hangUp(res, say_('ambiguous'));
       }
 
-      const found = matches[0];
+      /*
+       * Everything that matched is stopped. The caller has proved who they
+       * are, so they are told why rather than being told they are wrong - the
+       * whole point of the change. No balance: an account the bank has halted
+       * is one where the figure is not the answer to the caller's problem.
+       */
+      const blocked = matches.filter((m) => m.blocked);
+      if (blocked.length === matches.length) {
+        blocked.sort((a, b) => BLOCK_ORDER.indexOf(a.blocked) - BLOCK_ORDER.indexOf(b.blocked));
+        const worst = blocked[0];
+        clearFailures(sealedCall.from || ANONYMOUS, guessKey(guessed));
+        await audit.log({
+          action: 'voice.blocked', category: 'security', severity: 'notice', req,
+          userId: worst.user.id,
+          channel: 'phone',
+          detail: `Telephone caller identified the account ending ${state.last4}, which is ${worst.blocked}; no balance was read out`,
+          meta: { accountId: worst.account.id, reason: worst.blocked, from: sealedCall.from || '' },
+        }).catch(() => {});
+        return hangUp(res, say_(worst.blocked, { last4: state.last4 }));
+      }
+
+      const found = matches.find((m) => !m.blocked);
 
       let spoken;
       try {
         spoken = balanceLines(found.account);
       } catch (err) {
         console.error('[rockfield] voice balance could not be spoken:', err.message);
-        return hangUp(res, 'We cannot read your balance out right now. Please try again later. Goodbye.');
+        return hangUp(res, say_('unavailable'));
       }
 
       clearFailures(sealedCall.from || ANONYMOUS, guessKey(guessed));
@@ -421,19 +514,19 @@ async function handle(req, res) {
       const action = xmlEscape(nextUrl('more', { callId: sealedCall.id, from: sealedCall.from, attempts: 0, phase: 'more' }));
       return texml(res, `${say(spoken)}`
         + `<Gather input="dtmf" numDigits="1" timeout="8" action="${action}" method="POST">`
-        + `${say('For another account, press one. Otherwise you may hang up.')}</Gather>`
-        + `${say(`Thank you for banking with ${await bankName()}. Goodbye.`)}<Hangup/>`);
+        + `${say(say_('another'))}</Gather>`
+        + `${say(say_('goodbye'))}<Hangup/>`);
     }
 
     if (step === 'more') {
-      if (digits === '1') return askForAccount(res, sealedCall, 0, '');
-      return hangUp(res, `Thank you for banking with ${await bankName()}. Goodbye.`);
+      if (digits === '1') return askForAccount(res, say_, sealedCall, 0, '');
+      return hangUp(res, say_('goodbye'));
     }
 
-    return hangUp(res, 'We cannot take this call. Goodbye.');
+    return hangUp(res, say_('refused'));
   } catch (err) {
     console.error('[rockfield] voice handler failed:', err.message);
-    return hangUp(res, 'We cannot take this call right now. Please try again later. Goodbye.');
+    return hangUp(res, say_('unavailable'));
   }
 }
 

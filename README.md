@@ -229,6 +229,11 @@ answered with nothing at all. Every request must carry a valid Telnyx Ed25519
 signature (`TELNYX_PUBLIC_KEY`) or it is refused, and every balance read out
 leaves an activity row and an alert to the customer.
 
+Every word it speaks is editable at the console under Settings, including a
+message for each state an account can be in - frozen, restricted, dormant,
+closed, suspended, not yet open - so a customer whose account the bank has
+stopped is told that, rather than told their details are wrong.
+
 The same Telnyx account texts one-time codes: a sign-in, transfer or reset code
 goes to the mobile number on the customer's record as well as to their inbox.
 Codes and nothing else, unless an operator changes **Text messages** at the
