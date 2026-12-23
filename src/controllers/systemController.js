@@ -310,12 +310,39 @@ exports.health = async (req, res) => {
   if (!process.env.BANK_ENCRYPTION_KEY) {
     warnings.push('BANK_ENCRYPTION_KEY is not set, so Social Security and card numbers are encrypted with a development key. Set a 32-byte key before anyone real uses this.');
   }
+  const resetRequested = /^(1|true|yes|on)$/i.test(String(process.env.BANK_ADMIN_RESET || ''));
   const admins = await administrators();
   if (adminEmail && admins && admins.length && !admins.some((a) => a.matchesEnv)) {
     warnings.push(
       `BANK_ADMIN_EMAIL is set, but the administrator on record is a different address (${admins.map((a) => a.email).join(', ')}). The bank was seeded before the variable existed, and the account has been signed into since, so it is left alone deliberately. Set BANK_ADMIN_RESET=1 and redeploy to move it.`
     );
   }
+  /*
+   * The quiet one that looks exactly like a forgotten password.
+   *
+   * reconcileAdmin applies BANK_ADMIN_PASSWORD only when it creates or adopts
+   * an account, or when BANK_ADMIN_RESET says so. For an administrator that
+   * already exists it returns 'already exists' and changes nothing - which is
+   * right, because a redeploy should not silently reset a live
+   * administrator's password out from under them.
+   *
+   * But from the outside it is indistinguishable from the password not
+   * working. The operator sets BANK_ADMIN_PASSWORD, redeploys, types it, and
+   * is told the email and password do not match. Nothing is broken and
+   * nothing says so, and the usual next step - typing it again - locks the
+   * account for fifteen minutes.
+   */
+  const matching = (admins || []).find((a) => a.matchesEnv);
+  if (adminEmail && adminPassword && matching && !resetRequested) {
+    warnings.push(
+      `BANK_ADMIN_PASSWORD is set, but ${matching.email} already exists, so the password in the environment is NOT being applied - `
+      + 'that account keeps whatever password it was created with. This is deliberate: a redeploy should not reset a live '
+      + "administrator's password. But if you cannot sign in with the password you set here, this is why, and typing it again "
+      + 'will lock the account for 15 minutes. To make the environment password take effect, set BANK_ADMIN_RESET=1, redeploy, '
+      + 'open /api/health?seed=1 once, then remove BANK_ADMIN_RESET again.'
+    );
+  }
+
   if (admins && admins.some((a) => a.lockedUntil && a.lockedUntil > new Date().toISOString())) {
     warnings.push('An administrator account is locked after too many failed sign-ins. It unlocks on its own; the lock expiry is in bank.administrators.');
   }
@@ -366,7 +393,7 @@ exports.health = async (req, res) => {
         ran: true, ok: true, tookMs: Date.now() - startedAt, cleared,
         users: await countUsers(), seeded: Boolean(result.seeded), admin: admin.reason || null,
         demoEmailIgnored: result.demoEmailIgnored || undefined,
-        note: 'Sign in at /signin with BANK_ADMIN_EMAIL and BANK_ADMIN_PASSWORD.',
+        note: 'Sign in at /admin with BANK_ADMIN_EMAIL and BANK_ADMIN_PASSWORD.',
       };
     };
 
@@ -398,7 +425,31 @@ exports.health = async (req, res) => {
           reason: `seeding stopped part way: ${state.users} account(s) and no completed seed. Open /api/health?seed=reset to clear the half-built bank and do it again.`,
         };
       } else {
-        seedRun = { ran: false, reason: `the bank is already built, with ${state.users} account(s)`, users: state.users };
+        /*
+         * Built already, so there is nothing to seed - but the administrator
+         * still gets reconciled, because that is the only thing an operator
+         * can ask for on a bank that exists.
+         *
+         * It used to stop here and report "already built". BANK_ADMIN_RESET
+         * was then honoured only by the lazy boot path, on a cold start,
+         * where nobody could see it happen; the endpoint that looks like the
+         * button for it did nothing and said nothing. An operator locked out
+         * of their own bank set the variable, redeployed, opened this, read
+         * "already built", and was no better off.
+         *
+         * Safe on a live bank: with no reset asked for, reconcileAdmin finds
+         * the account and returns 'already exists' without touching it.
+         */
+        const admin = await seed.reconcileAdmin();
+        seedRun = {
+          ran: false,
+          reason: `the bank is already built, with ${state.users} account(s)`,
+          users: state.users,
+          admin: admin.reason || null,
+          note: admin.changed
+            ? 'The administrator password was reset from BANK_ADMIN_PASSWORD. Sign in at /admin, then remove BANK_ADMIN_RESET.'
+            : undefined,
+        };
       }
     } catch (err) {
       seedRun = { ran: true, ok: false, tookMs: Date.now() - startedAt, error: err.message };
