@@ -13,10 +13,11 @@
     "prestart": "node scripts/build-pages.js",
     "seed": "node scripts/seed-bank.js",
     "check:vercel": "node scripts/check-vercel-upload.js",
-    "test": "node test/api.test.js && node test/bank.test.js && node test/voice.test.js",
+    "test": "node test/api.test.js && node test/bank.test.js && node test/voice.test.js && node test/sms.test.js",
     "test:api": "node test/api.test.js",
     "test:bank": "node test/bank.test.js",
     "test:voice": "node test/voice.test.js",
+    "test:sms": "node test/sms.test.js",
     "test:browser": "node test/bank-browser.test.js",
     "build:sql": "node scripts/build-setup-sql.js"
   },

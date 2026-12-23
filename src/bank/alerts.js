@@ -131,6 +131,32 @@ function smsText({ heading, intro, body, rows = [], bankName }) {
   return [`${name}: ${lead}`, detail].filter(Boolean).join(' ').replace(/\s+/g, ' ').trim().slice(0, 320);
 }
 
+/**
+ * The text a one-time code goes out as.
+ *
+ * Written here rather than cut down from the email, because a code text has a
+ * different job from every other message the bank sends and the differences
+ * all matter:
+ *
+ *   - the code is at the front, where a phone shows it on the lock screen and
+ *     where iOS and Android look when they offer to fill it in;
+ *   - it says what the code is for, so somebody who was not expecting it knows
+ *     immediately that something is wrong;
+ *   - it ends by saying the bank will never ring and ask for it, which is the
+ *     one sentence that gets in the way of the scam this code enables, and it
+ *     is worth the characters on every single message.
+ *
+ * No link. A text from a bank with a link in it teaches exactly the habit that
+ * gets customers phished, whatever the link actually points at.
+ */
+function codeText({ code, purpose, minutes, bankName }) {
+  const name = bankName || BANK.name;
+  const what = purpose || 'your request';
+  const expiry = minutes ? ` It expires in ${minutes} minutes.` : '';
+  return `${code} is your ${name} code for ${what}.${expiry} We will never call or text you to ask for it.`
+    .replace(/\s+/g, ' ').trim().slice(0, 320);
+}
+
 /* ---------------------------------------------------------------- send --- */
 
 /**
@@ -150,10 +176,20 @@ async function notifyUser(user, typeId, content = {}) {
   const subject = content.subject || content.heading || 'Account notification';
   const payload = { ...content, bankName };
 
-  // A text goes out alongside the email when the customer has a mobile number
-  // we can read and has not turned texts off. Email stays the record: the SMS
-  // is a nudge, and it says so by being short.
-  const smsNumber = user.sms_alerts === false ? '' : sms.numberFor(user);
+  /*
+   * A text goes out alongside the email when the customer has a mobile number
+   * we can read, has not turned texts off, and this is something worth texting
+   * about. Email stays the record: the SMS is a nudge, and it says so by being
+   * short.
+   *
+   * "Worth texting about" is one-time codes only, unless an operator has set
+   * smsScope to "all". See src/bank/sms.js for why that is the default; the
+   * short version is that a code is useless in ten minutes and everything else
+   * can wait for the inbox.
+   */
+  const everything = String(cfg.smsScope || 'otp') === 'all';
+  const worthTexting = everything || Boolean(content.oneTimeCode);
+  const smsNumber = (user.sms_alerts === false || !worthTexting) ? '' : sms.numberFor(user);
 
   const alert = {
     id: ids.uuid(),
@@ -191,7 +227,8 @@ async function notifyUser(user, typeId, content = {}) {
     // The text is its own delivery and its own failure: an SMS provider being
     // down must not mark a delivered email as failed, and the other way round.
     if (smsNumber) {
-      const short = content.sms || smsText(payload);
+      const short = content.sms
+        || (content.oneTimeCode ? codeText({ ...content.oneTimeCode, bankName }) : smsText(payload));
       const out = await sms.send({ to: smsNumber, message: short, type: typeId, userId: user.id });
       patch.sms_status = out.ok ? 'sent' : (out.skipped ? 'not_configured' : 'failed');
       if (out.error) patch.sms_error = out.error;

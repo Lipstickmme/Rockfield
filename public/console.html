@@ -702,11 +702,12 @@
               <section class="rf-card">
                 <div class="rf-card-head"><h3>Verification and review</h3></div>
                 <div class="rf-card-body">
-                  <div class="rf-switch"><span class="t">One-time code on every outside transfer<small>Emailed before the transfer is accepted.</small></span><input type="checkbox" name="requireOtpForTransfers" /></div>
+                  <div class="rf-switch"><span class="t">One-time code on every outside transfer<small>Emailed, and texted where we have a mobile number, before the transfer is accepted.</small></span><input type="checkbox" name="requireOtpForTransfers" /></div>
                   <div class="rf-switch"><span class="t">Transfer PIN required<small>For customers who have set one.</small></span><input type="checkbox" name="requirePinForTransfers" /></div>
                   <div class="rf-switch"><span class="t">Hold outside transfers for review<small>Nothing leaves until someone here releases it.</small></span><input type="checkbox" name="holdTransfersForReview" /></div>
                   <div class="rf-switch"><span class="t">Maintenance mode<small>Shows a banner across the site.</small></span><input type="checkbox" name="maintenanceMode" /></div>
                   <div class="rf-field rf-mt"><label for="st-hold">Always review above</label><input class="rf-input" id="st-hold" name="holdThresholdCents" inputmode="decimal" /></div>
+                  <div class="rf-field rf-mt"><label for="st-smsscope">Text messages</label><select class="rf-input" id="st-smsscope" name="smsScope"><option value="otp">One-time codes only</option><option value="all">Every alert the customer has on</option></select><div class="hint">Texts go to the mobile number on a customer's record. Codes only is the safer default: a bank that texts about everything teaches people to ignore its texts.</div></div>
                 </div>
               </section>
 
@@ -877,6 +878,6 @@
   <script src="/js/ticker.js?v=ac10c561" defer></script>
   <script src="/js/bank/app-motion.js?v=1102f473" defer></script>
   <script src="/js/bank/signin.js?v=d8416255" defer></script>
-  <script src="/js/bank/console.js?v=079a667a" defer></script>
+  <script src="/js/bank/console.js?v=2b2e3a84" defer></script>
 </body>
 </html>

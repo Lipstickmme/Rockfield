@@ -1386,6 +1386,7 @@
     set('requirePinForTransfers', s.requirePinForTransfers);
     set('holdTransfersForReview', s.holdTransfersForReview);
     set('maintenanceMode', s.maintenanceMode);
+    set('smsScope', s.smsScope || 'otp');
     set('investEnabled', s.investEnabled);
     const codeField = qs('[data-invest-code]', form);
     // Already on: nothing to unlock, so the code box is out of the way.

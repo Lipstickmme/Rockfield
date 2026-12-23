@@ -16,6 +16,7 @@ const settings = require('../../bank/settings');
 const config = require('../../utils/config');
 const contact = require('../../bank/contact');
 const alerts = require('../../bank/alerts');
+const sms = require('../../bank/sms');
 const audit = require('../../bank/audit');
 const seed = require('../../bank/seed');
 const { asyncHandler, fail, trimmed } = require('../../bank/http');
@@ -86,11 +87,13 @@ const login = asyncHandler(async (req, res) => {
   if (user.two_factor_enabled) {
     const { code, expiresAt } = await auth.issueOtp(user, 'login', { ip: audit.clientIp(req) });
     const device = audit.describeDevice(req.headers['user-agent'] || '');
+    const otpMinutes = (await settings.get()).otpMinutes;
     await alerts.notifyUser(user, 'login_new_device', {
       force: true,
+      oneTimeCode: { code, purpose: 'signing in', minutes: otpMinutes },
       subject: `Your Rockfield sign-in code: ${code}`,
       heading: 'Your sign-in code',
-      intro: `Enter ${code} to finish signing in. It expires in ${(await settings.get()).otpMinutes} minutes.`,
+      intro: `Enter ${code} to finish signing in. It expires in ${otpMinutes} minutes.`,
       rows: [
         { label: 'Device', value: device.label },
         { label: 'IP address', value: audit.clientIp(req) || 'unknown' },
@@ -102,10 +105,17 @@ const login = asyncHandler(async (req, res) => {
       action: 'auth.otp_issued', category: 'security', userId: user.id, req,
       actor: { id: user.id, email, role: user.role }, detail: 'Sign-in code sent',
     });
+    // Where it went, masked. A customer who is told "sent to your email" and
+    // then hears their phone buzz has no way to know the two are the same
+    // code, so say both when both happened.
+    const textedTo = sms.configured() && user.sms_alerts !== false && sms.numberFor(user)
+      ? security.maskPhone(sms.numberFor(user))
+      : '';
     return res.json({
       status: 'verification_required',
       method: user.two_factor_method || 'email',
-      sentTo: security.maskEmail(user.email),
+      sentTo: [security.maskEmail(user.email), textedTo].filter(Boolean).join(' and '),
+      textedTo: textedTo || undefined,
       expiresAt,
       // Without a mail provider the code cannot reach anyone, so it comes back
       // here instead. Off on a deployment, and off once mail is configured.
@@ -189,6 +199,7 @@ const resend = asyncHandler(async (req, res) => {
   const { code, expiresAt } = await auth.issueOtp(user, 'login', {});
   await alerts.notifyUser(user, 'login_new_device', {
     force: true,
+    oneTimeCode: { code, purpose: 'signing in' },
     subject: `Your Rockfield sign-in code: ${code}`,
     heading: 'Your sign-in code',
     intro: `Enter ${code} to finish signing in.`,
@@ -297,6 +308,7 @@ const forgot = asyncHandler(async (req, res) => {
     const { code } = await auth.issueOtp(user, 'reset', { ip: audit.clientIp(req) });
     await alerts.notifyUser(user, 'password_changed', {
       force: true,
+      oneTimeCode: { code, purpose: 'resetting your password' },
       subject: 'Reset your Rockfield password',
       heading: 'Reset your password',
       intro: `Use code ${code} to set a new password. It expires shortly.`,

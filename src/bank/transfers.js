@@ -322,6 +322,7 @@ async function issueTransferOtp(user, transfer) {
   const { code, expiresAt } = await auth.issueOtp(user, `transfer:${transfer.id}`, { transferId: transfer.id });
   await alerts.notifyUser(user, 'transfer_submitted', {
     force: true,
+    oneTimeCode: { code, purpose: 'releasing a transfer', minutes: 10 },
     subject: `Your Rockfield verification code: ${code}`,
     heading: 'Verify this transfer',
     intro: `Use code ${code} to release the transfer below. It expires in 10 minutes.`,

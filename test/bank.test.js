@@ -887,9 +887,23 @@ const dollars = (cents) => (cents / 100).toFixed(2);
       const alerts_ = require(ROOT + '/src/bank/alerts');
       const users_ = require(ROOT + '/src/bank/users');
 
+      const settings_ = require(ROOT + '/src/bank/settings');
       const who = await users_.findByEmail('demo@rockfieldglobalfinance.com');
       const acct = (await db_.accounts.find({ user_id: who.id })).find((a) => a.type === 'checking');
       const before = (await db_.alerts.find({ user_id: who.id })).length;
+
+      // Out of the box the bank texts about one-time codes and nothing else,
+      // so a credit alone sends no text however well SMS is configured.
+      await ledger_.post({
+        accountId: acct.id, direction: 'credit', amount: 100,
+        description: 'WIRE IN - QUIET', method: 'wire', status: 'posted', createdBy: 'admin',
+      }).then((quiet) => alerts_.creditPosted(who, {
+        account: quiet.account, transaction: quiet.transaction, amount: 100,
+        balance: quiet.account.balance, available: ledger_.availableFor(quiet.account),
+      }));
+      assert.strictEqual(texts.length, 0, 'codes only, by default: a credit is not worth a text');
+
+      await settings_.save({ smsScope: 'all' });
 
       const posted = await ledger_.post({
         accountId: acct.id, direction: 'credit', amount: 250000,
@@ -903,12 +917,13 @@ const dollars = (cents) => (cents / 100).toFixed(2);
       pingram.close();
       delete process.env.PINGRAM_API_KEY;
       delete process.env.PINGRAM_SMS_URL;
+      await settings_.save({ smsScope: 'otp' });
 
       assert.strictEqual(raised.length, 2, 'two alerts, not one');
       assert.strictEqual(raised[0].type, 'deposit_posted');
       assert.strictEqual(raised[1].type, 'balance_available');
       const after = (await db_.alerts.find({ user_id: who.id })).length;
-      assert.strictEqual(after, before + 2, 'both are stored, so they show in the app with no provider');
+      assert.strictEqual(after, before + 4, 'all four are stored, so they show in the app whatever is texted');
 
       assert.strictEqual(texts.length, 2, 'and both go out as texts');
       assert.strictEqual(texts[0].auth, 'Bearer pingram_sk_test');
@@ -956,11 +971,13 @@ const dollars = (cents) => (cents / 100).toFixed(2);
 
       let raised;
       try {
-        raised = await alerts_.notifyUser(who, 'deposit_posted', {
+        // A one-time code, because that is what the bank texts about: the
+        // text columns are only written on an alert that has a text to send.
+        raised = await alerts_.notifyUser(who, 'login_new_device', {
           force: true,
-          subject: 'Money in - $10.00',
-          intro: 'A test credit.',
-          sms: 'A test credit.',
+          oneTimeCode: { code: '123456', purpose: 'signing in', minutes: 10 },
+          subject: 'Your sign-in code: 123456',
+          intro: 'Enter 123456 to finish signing in.',
         });
       } finally {
         db_.alerts.update = real;

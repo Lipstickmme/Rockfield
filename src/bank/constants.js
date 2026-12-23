@@ -250,6 +250,10 @@ const DEFAULT_SETTINGS = {
   maxFailedLogins: 5,
   lockoutMinutes: 15,
   otpMinutes: 10,
+  // What the bank texts about. 'otp': one-time codes only, the default and
+  // the reason most people will have an SMS provider at all. 'all': every
+  // alert the customer has switched on. See src/bank/sms.js.
+  smsScope: 'otp',
 };
 
 /** Security questions offered at enrollment. */

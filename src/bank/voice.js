@@ -22,9 +22,17 @@ const crypto = require('crypto');
 const STATE_TTL_MS = 15 * 60 * 1000;
 /** Tries at the account number and date of birth before the call is ended. */
 const MAX_ATTEMPTS = 3;
-const ACCOUNT_DIGITS = 10;
-const DOB_DIGITS = 8;
-const PHASES = ['account', 'dob', 'more'];
+/**
+ * What the caller keys in: the last four of the account number, then the month
+ * and day of their birthday. Eight keys in total, down from eighteen.
+ *
+ * Shorter is friendlier and it is what people can do from memory at a bus
+ * stop, but it is a smaller secret and the line is built around knowing that:
+ * see findAccount and the lockout in the controller.
+ */
+const ACCOUNT_LAST4 = 4;
+const BIRTHDAY_DIGITS = 4;
+const PHASES = ['account', 'birthday', 'more'];
 
 const ONES = [
   'zero', 'one', 'two', 'three', 'four', 'five', 'six', 'seven', 'eight', 'nine',
@@ -86,34 +94,42 @@ const digitsToWords = (digits) => String(digits || '').split('').map((d) => (ONE
 /* ----------------------------------------------------------- the keypad --- */
 
 /**
- * A date of birth off eight keys.
+ * A birthday off four keys.
  *
- * Returns every reading of those digits that is a real date, because the one
- * thing a caller will not do reliably is remember whether the bank asked for
- * the month or the day first. The line asks for month first, in a US bank;
- * 17-08-1984 can only be day first, and is taken that way rather than being
- * refused. The ambiguous ones are tried both ways against the account, which
- * reveals nothing extra: the date is being checked against a value we already
- * hold, not read back.
+ * Returns every reading of those digits that is a real day of a real year,
+ * because the one thing a caller will not do reliably is remember whether the
+ * bank asked for the month or the day first. The line asks month first, as a
+ * US bank would; 1708 can only be day first and is taken that way rather than
+ * refused. The ambiguous ones - 0304 is both the third of April and the fourth
+ * of March - are tried both ways against what we already hold, which gives
+ * nothing away: the date is being checked, not read back.
+ *
+ * The year is not asked for. It is the part of a date of birth people are
+ * least willing to key into a telephone, and it buys about six bits against
+ * someone guessing while costing every honest caller four more presses.
  */
-function readDateOfBirth(digits) {
+function readBirthday(digits) {
   const value = String(digits || '');
-  if (!/^\d{8}$/.test(value)) return [];
+  if (!/^\d{4}$/.test(value)) return [];
   const a = Number(value.slice(0, 2));
   const b = Number(value.slice(2, 4));
-  const year = Number(value.slice(4, 8));
   const out = [];
   const add = (month, day) => {
-    if (year < 1890 || year > new Date().getUTCFullYear()) return;
-    if (month < 1 || month > 12 || day < 1 || day > 31) return;
-    const date = new Date(Date.UTC(year, month - 1, day));
-    if (date.getUTCMonth() !== month - 1 || date.getUTCDate() !== day) return;
-    const iso = `${String(year).padStart(4, '0')}-${String(month).padStart(2, '0')}-${String(day).padStart(2, '0')}`;
-    if (!out.includes(iso)) out.push(iso);
+    if (month < 1 || month > 12 || day < 1) return;
+    // 2000 is a leap year, so the 29th of February is a birthday here.
+    if (day > new Date(Date.UTC(2000, month, 0)).getUTCDate()) return;
+    const key_ = `${String(month).padStart(2, '0')}-${String(day).padStart(2, '0')}`;
+    if (!out.includes(key_)) out.push(key_);
   };
   add(a, b); // month first, as asked for
   add(b, a); // day first, as half the world writes it
   return out;
+}
+
+/** The month and day of a stored date of birth, as readBirthday writes them. */
+function birthdayOf(dateOfBirth) {
+  const match = /^(\d{4})-(\d{2})-(\d{2})/.exec(String(dateOfBirth || '').trim());
+  return match ? `${match[2]}-${match[3]}` : '';
 }
 
 /* ---------------------------------------------------------- call memory --- */
@@ -157,7 +173,7 @@ function open(token, callId, secret, now = Date.now()) {
     if (!Number.isFinite(state.expiresAt) || state.expiresAt < now) return null;
     if (!PHASES.includes(state.phase)) return null;
     if (!Number.isInteger(state.attempts) || state.attempts < 0 || state.attempts > MAX_ATTEMPTS) return null;
-    if (state.phase === 'dob' && !new RegExp(`^\\d{${ACCOUNT_DIGITS}}$`).test(state.accountNumber || '')) return null;
+    if (state.phase === 'birthday' && !new RegExp(`^\\d{${ACCOUNT_LAST4}}$`).test(state.last4 || '')) return null;
     return state;
   } catch (err) {
     return null;
@@ -167,13 +183,14 @@ function open(token, callId, secret, now = Date.now()) {
 module.exports = {
   STATE_TTL_MS,
   MAX_ATTEMPTS,
-  ACCOUNT_DIGITS,
-  DOB_DIGITS,
+  ACCOUNT_LAST4,
+  BIRTHDAY_DIGITS,
   xmlEscape,
   integerToWords,
   moneyToWords,
   digitsToWords,
-  readDateOfBirth,
+  readBirthday,
+  birthdayOf,
   seal,
   open,
 };

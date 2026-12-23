@@ -407,23 +407,36 @@ Email and webhook are independent; configure either or both.
 
 ## Step 9b: The automated telephone line (Telnyx)
 
-Optional. With it, a customer rings the bank's number, keys in their account
-number and their date of birth, and is read the balance of that account.
+Optional. With it, a customer rings the bank's number, keys in **eight digits**
+- the last four of their account number, then the month and day of their
+birthday - and is read the balance of that account.
 
 **What the line will and will not do.** It reads a balance out and nothing
 else. It never names the customer, never says which half of an answer was
-wrong, and takes three tries before ending the call. A run of wrong answers
-sets both the calling number and the account number aside for half an hour, so
+wrong, and takes three tries before ending the call. Four wrong answers set
+both the calling number and that account ending aside for half an hour, so
 hanging up and ringing back does not buy more guesses. Every balance it reads
 out writes an activity row and emails the customer to say it happened - the
 same treatment as a sign-in from a new device, because it is the same kind of
 event.
 
-**It is knowledge-based verification, and that is all it is.** An account
-number and a date of birth are not secrets in the way a password is. This is
-how telephone banking has always worked and it is a reasonable thing to offer,
-but set the expectation accordingly: it is a convenience for reading a balance,
-and nothing else should ever be put behind it.
+**When eight digits fit more than one customer, it reads out nothing.** In a
+bank of any size, several accounts end in the same four digits and some of
+those customers share a birthday. The line says so and hangs up rather than
+guessing which of them is on the telephone. The one exception is a call from a
+number already on one of those customers' records, which settles it - caller ID
+is never trusted to let anybody past the digits, only to choose between people
+who have already keyed them correctly. An ambiguous call is written to the
+activity log as `voice.ambiguous`, because it means somebody rang up and could
+not be helped.
+
+**It is knowledge-based verification, and the shorter form is weaker.** Four
+digits and a day of the year is around twenty-two bits, and somebody attacking
+it is not after one named customer but any customer at all, so the odds improve
+with every account you open. The lockouts above are what make that tolerable.
+It is how telephone banking has always worked and reading a balance is a
+reasonable thing to put behind it, but set the expectation accordingly: nothing
+else should go behind it without a telephone PIN.
 
 1. In the Telnyx portal, buy a number and create a **TeXML Application**.
 
@@ -451,8 +464,8 @@ https://<your-domain>/api/telnyx/voice
    on the support page, and in the sentences alert emails are built from.
    Leave it blank and the bank publishes no number, which is how it ran before.
 
-6. Ring it. You should hear the bank name, then a request for a ten-digit
-   account number.
+6. Ring it. You should hear the bank name, then a request for the last four
+   digits of an account number.
 
 `BANK_ENCRYPTION_KEY` has to be set too (Step 6). A call is carried from one
 webhook to the next in the action URL, sealed under that key; without it the
@@ -461,6 +474,53 @@ line answers that it is unavailable rather than holding a call in the clear.
 To try it from a laptop, set `TELNYX_VOICE_ALLOW_UNSIGNED=1` locally - it
 refuses to work anywhere that looks deployed - and post to the endpoint with
 curl. `npm run test:voice` exercises the whole thing with a real signature.
+
+---
+
+## Step 9c: One-time codes by text (Telnyx)
+
+Optional, and worth doing if you did Step 9b: the same Telnyx account can text
+as well as talk.
+
+With it, a sign-in code, a transfer code or a password reset code goes to the
+mobile number on the customer's record as well as to their inbox. The code is
+the same code - the text is a faster route to it, not a second factor.
+
+1. In the Telnyx portal, enable **messaging** on the number you bought, or
+   create a messaging profile and assign the number to it.
+
+2. Create an **API key** under API Keys and set it as `TELNYX_API_KEY`.
+
+3. Set `TELNYX_SMS_FROM` to that number, or leave it unset to use
+   `BANK_SUPPORT_PHONE`. For a number pool, a short code or an alphanumeric
+   sender, set `TELNYX_MESSAGING_PROFILE_ID` instead.
+
+4. Redeploy, then sign in as a customer who has two-step verification on and a
+   mobile number on their record. The verify screen names both places the code
+   went, and the text reads:
+
+   > 482913 is your Rockfield Global Bank code for signing in. It expires in 10
+   > minutes. We will never call or text you to ask for it.
+
+**Codes only, by default.** Nothing else is texted. A bank that texts about
+every direct debit teaches its customers to ignore texts from it, which is the
+opposite of what a code needs; and the last sentence of every code text is the
+one thing that gets in the way of somebody ringing up pretending to be you. To
+text every alert a customer has switched on, change **Text messages** in the
+console under Settings.
+
+There is never a link in a code text. A bank that puts links in its texts
+trains its customers to tap links in texts from their bank, which is the single
+most effective thing you can do to get them phished.
+
+A customer is texted only when there is a mobile number on their record that
+can be read unambiguously. `(614) 555-0184` becomes `+16145550184`; a seven
+digit number, or anything else that needs a country code guessed, is not texted
+at all, because the wrong guess sends somebody's code to a stranger. Customers
+can turn texts off entirely from their own settings.
+
+Deployments already using Pingram keep working: set `PINGRAM_API_KEY` and it is
+used when Telnyx is not configured.
 
 ---
 
