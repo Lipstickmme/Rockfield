@@ -450,8 +450,11 @@ https://<your-domain>/api/telnyx/voice
 
 3. Assign the number to that application.
 
-4. Copy the application's **public key** (Ed25519, shown on its own page) into
-   the Vercel environment as `TELNYX_PUBLIC_KEY`, and redeploy.
+4. Copy your **public key** into the Vercel environment as
+   `TELNYX_PUBLIC_KEY`, and redeploy. It is on the account, not on the
+   application: Mission Control Portal, **Account Settings > Keys &
+   Credentials > Public Key**. One key signs every webhook your account
+   receives, voice and messaging alike.
 
    **Without that key the line is closed** and every request is refused with
    `401 invalid_signature`. This is deliberate: an endpoint that answers
@@ -495,6 +498,11 @@ the same code - the text is a faster route to it, not a second factor.
    `BANK_SUPPORT_PHONE`. For a number pool, a short code or an alphanumeric
    sender, set `TELNYX_MESSAGING_PROFILE_ID` instead.
 
+   The number has to be **assigned to a messaging profile** under Numbers >
+   My Numbers, not merely owned by you. A from-number with no profile is
+   refused with a 403, which lands in the alert row as
+   `sms_error: telnyx 403 ...` rather than taking the sign-in down.
+
 4. Redeploy, then sign in as a customer who has two-step verification on and a
    mobile number on their record. The verify screen names both places the code
    went, and the text reads:
@@ -518,6 +526,20 @@ can be read unambiguously. `(614) 555-0184` becomes `+16145550184`; a seven
 digit number, or anything else that needs a country code guessed, is not texted
 at all, because the wrong guess sends somebody's code to a stranger. Customers
 can turn texts off entirely from their own settings.
+
+**Before any of this will send to a US number: 10DLC.** US carriers require
+application-to-person traffic on ordinary local numbers to be registered, in
+this order - register a brand with The Campaign Registry, create a campaign and
+wait for it to be approved, then assign your number to the approved campaign.
+Nothing sends until the campaign clears, and approval takes days, not minutes.
+Telnyx charges a one-time brand fee and a per-submission campaign fee. A sole
+trader with no EIN has a separate, more limited route.
+
+Voice has no equivalent requirement, so Step 9b works the day you set it up.
+If you are standing both of these up at once, expect the line to answer
+immediately and the texts to start some days later. Until then codes go by
+email alone, which is exactly what the bank did before, so nothing is broken
+in the meantime.
 
 Deployments already using Pingram keep working: set `PINGRAM_API_KEY` and it is
 used when Telnyx is not configured.
