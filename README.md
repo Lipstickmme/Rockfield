@@ -232,7 +232,9 @@ leaves an activity row and an alert to the customer.
 Every word it speaks is editable at the console under Settings, including a
 message for each state an account can be in - frozen, restricted, dormant,
 closed, suspended, not yet open - so a customer whose account the bank has
-stopped is told that, rather than told their details are wrong.
+stopped is told that, rather than told their details are wrong. A switch per
+state decides whether the balance is read out after the message; frozen and
+dormant are on, the rest off.
 
 The same Telnyx account texts one-time codes: a sign-in, transfer or reset code
 goes to the mobile number on the customer's record as well as to their inbox.

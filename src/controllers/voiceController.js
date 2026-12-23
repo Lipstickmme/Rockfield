@@ -42,7 +42,7 @@ const sms = require('../bank/sms');
 const voice = require('../bank/voice');
 const config = require('../utils/config');
 const telnyx = require('../utils/telnyxSignature');
-const { BANK, ACCOUNT_TYPES, VOICE_MESSAGES } = require('../bank/constants');
+const { BANK, ACCOUNT_TYPES, VOICE_MESSAGES, DEFAULT_SETTINGS } = require('../bank/constants');
 const contact = require('../bank/contact');
 
 const { xmlEscape } = voice;
@@ -185,6 +185,33 @@ async function phrases() {
   };
 }
 
+/** The operator's choice about reading a stopped account's balance out. */
+async function readPolicy() {
+  try {
+    return (await settings.get()).voiceReadBalance;
+  } catch (err) {
+    return null;
+  }
+}
+
+/**
+ * A row for a caller who reached a stopped account.
+ *
+ * Worth recording whether or not a balance followed: it is how staff see that
+ * somebody rang about an account the bank has halted, which is usually a
+ * customer about to ring again and ask a person why.
+ */
+async function logBlocked(req, match, last4, call, readOut) {
+  await audit.log({
+    action: 'voice.blocked', category: 'security', severity: 'notice', req,
+    userId: match.user.id,
+    channel: 'phone',
+    detail: `Telephone caller identified the account ending ${last4}, which is ${match.blocked}`
+      + `; ${readOut ? 'the balance was read out' : 'no balance was read out'}`,
+    meta: { accountId: match.account.id, reason: match.blocked, readOut, from: call.from || '' },
+  }).catch(() => {});
+}
+
 async function bankName() {
   try {
     return (await settings.get()).bankName || BANK.name;
@@ -275,22 +302,18 @@ const BLOCK_ORDER = ['suspended', 'frozen', 'restricted', 'pending', 'dormant', 
  *
  * A full account number named one account. Four digits do not: in a bank of
  * any size, plenty of accounts end the same way, and some of those will share
- * a birthday with each other. So this returns a list, and the caller above
+ * a birthday with each other. So this returns a list, and the step above
  * decides what to do about its length.
  *
- * It no longer filters out stopped accounts. It used to, which meant a
- * customer whose account was frozen keyed in the right details and was told
- * they were wrong - sending them away to hunt for a mistake that was not
- * theirs. They are found here and the reason is carried on the match, so the
- * step above can say what is actually going on. Nothing is given away by
- * that: it is said only to somebody who has already produced both halves of
- * the right answer, which is the same bar the balance sits behind.
- *
- * `callerNumber` is not a credential and is never treated as one - caller ID
- * is forgeable, and a line that trusted it would be worse than one that
- * ignored it. It is only used to break a tie, below.
+ * It does not filter out stopped accounts. It used to, which meant a customer
+ * whose account was frozen keyed in the right details and was told they were
+ * wrong - sending them away to hunt for a mistake that was not theirs. They
+ * are found here and the reason is carried on the match, so the step above
+ * can say what is actually going on. Nothing is given away by that: it is
+ * said only to somebody who has already produced both halves of the right
+ * answer, which is the same bar the balance sits behind.
  */
-async function findAccounts(last4, birthdays, callerNumber) {
+async function findAccounts(last4, birthdays) {
   const suffix = String(last4 || '');
   const accounts = (await db.accounts.find({}))
     .filter((account) => String(account.account_number || '').endsWith(suffix));
@@ -311,26 +334,28 @@ async function findAccounts(last4, birthdays, callerNumber) {
     match.blocked = blockedBecause(match);
     matches.push(match);
   }
+  return matches;
+}
 
-  const open = matches.filter((m) => !m.blocked);
-  if (open.length < 2) return open.length === 1 ? open : matches;
-
-  /*
-   * More than one account it would actually read out. Before giving up, see
-   * whether the call is coming from a number one of these customers has on
-   * file - a customer ringing from their own mobile is the ordinary case, and
-   * it settles the tie honestly.
-   *
-   * This narrows; it never widens. A forged caller ID can only pick out an
-   * account that already matched the digits keyed in, so it buys an attacker
-   * nothing they did not already have.
-   */
+/**
+ * Pick out the one the call is coming from, when several match.
+ *
+ * A customer ringing from their own mobile is the ordinary case, and it
+ * settles the tie honestly.
+ *
+ * This narrows; it never widens, and caller ID is never a credential. A
+ * forged number can only pick out an account that already matched the digits
+ * and the birthday keyed in, so it buys an attacker nothing they did not
+ * already have.
+ */
+function narrow(matches, callerNumber) {
+  if (matches.length < 2) return matches;
   const from = sms.toE164(callerNumber);
-  if (!from) return open;
-  const onFile = open.filter(({ user }) => (
+  if (!from) return matches;
+  const onFile = matches.filter(({ user }) => (
     sms.toE164(user.mobile) === from || sms.toE164(user.phone) === from
   ));
-  return onFile.length === 1 ? onFile : open;
+  return onFile.length === 1 ? onFile : matches;
 }
 
 /** What the line reads out, and in what order. */
@@ -450,7 +475,7 @@ async function handle(req, res) {
 
       let matches;
       try {
-        matches = await findAccounts(state.last4, birthdays, sealedCall.from);
+        matches = await findAccounts(state.last4, birthdays);
       } catch (err) {
         console.error('[rockfield] voice balance lookup failed:', err.message);
         return hangUp(res, say_('unavailable'));
@@ -459,46 +484,50 @@ async function handle(req, res) {
       if (!matches.length) return wrongAnswer(res, say_, guessed, sealedCall);
 
       /*
-       * Four digits and a birthday fitting more than one customer is the price
-       * of the shorter form, and the only safe answer is to stop. Reading out
-       * the first match would eventually read somebody their neighbour's
-       * balance, and asking a follow-up question to tell them apart would hand
-       * a caller a way to go fishing for whatever that question asked about.
-       *
-       * It is not counted as a wrong answer: these details were, as far as the
-       * line can tell, right.
+       * Which of these the line would actually read a balance out for: the
+       * ones in good standing, plus the stopped states an operator has left
+       * switched on - frozen and dormant out of the box, because a freeze
+       * stops money moving rather than the owner knowing what is there.
        */
-      if (matches.length > 1 && matches.some((m) => !m.blocked)) {
+      const policy = { ...DEFAULT_SETTINGS.voiceReadBalance, ...((await readPolicy()) || {}) };
+      const readable = narrow(matches.filter((m) => !m.blocked || policy[m.blocked] === true), sealedCall.from);
+
+      /*
+       * One rule above every status: never read a balance out when more than
+       * one customer is behind the digits. That is the price of the shorter
+       * form. Reading the first match would eventually read somebody their
+       * neighbour's balance, and asking a question to tell them apart would
+       * hand a caller a way to go fishing for whatever that question asked.
+       *
+       * Not counted as a wrong answer: these details were, as far as the line
+       * can tell, right.
+       */
+      if (readable.length > 1) {
         await audit.log({
           action: 'voice.ambiguous', category: 'security', severity: 'warning', req,
-          detail: `Account ending ${state.last4} with that birthday fits ${matches.length} customers; nothing was read out`,
+          detail: `Account ending ${state.last4} with that birthday fits ${readable.length} customers; nothing was read out`,
           meta: { from: sealedCall.from || '', callId: sealedCall.id || '' },
         }).catch(() => {});
         return hangUp(res, say_('ambiguous'));
       }
 
+      clearFailures(sealedCall.from || ANONYMOUS, guessKey(guessed));
+
       /*
-       * Everything that matched is stopped. The caller has proved who they
-       * are, so they are told why rather than being told they are wrong - the
-       * whole point of the change. No balance: an account the bank has halted
-       * is one where the figure is not the answer to the caller's problem.
+       * Nothing here will be read out. The caller has proved who they are, so
+       * they are told why rather than told they are wrong.
        */
-      const blocked = matches.filter((m) => m.blocked);
-      if (blocked.length === matches.length) {
-        blocked.sort((a, b) => BLOCK_ORDER.indexOf(a.blocked) - BLOCK_ORDER.indexOf(b.blocked));
-        const worst = blocked[0];
-        clearFailures(sealedCall.from || ANONYMOUS, guessKey(guessed));
-        await audit.log({
-          action: 'voice.blocked', category: 'security', severity: 'notice', req,
-          userId: worst.user.id,
-          channel: 'phone',
-          detail: `Telephone caller identified the account ending ${state.last4}, which is ${worst.blocked}; no balance was read out`,
-          meta: { accountId: worst.account.id, reason: worst.blocked, from: sealedCall.from || '' },
-        }).catch(() => {});
-        return hangUp(res, say_(worst.blocked, { last4: state.last4 }));
+      if (!readable.length) {
+        const worst = [...matches].sort(
+          (a, b) => BLOCK_ORDER.indexOf(a.blocked) - BLOCK_ORDER.indexOf(b.blocked)
+        )[0];
+        await logBlocked(req, worst, state.last4, sealedCall, false);
+        // The sign-off is added here rather than written into each message,
+        // so the same sentence works whether or not a balance follows it.
+        return hangUp(res, `${say_(worst.blocked, { last4: state.last4 })} ${say_('goodbye')}`);
       }
 
-      const found = matches.find((m) => !m.blocked);
+      const found = readable[0];
 
       let spoken;
       try {
@@ -508,11 +537,21 @@ async function handle(req, res) {
         return hangUp(res, say_('unavailable'));
       }
 
-      clearFailures(sealedCall.from || ANONYMOUS, guessKey(guessed));
+      /*
+       * A stopped account that is still read out gets the explanation first
+       * and the figure after it, so the caller knows what is wrong before
+       * they hear the number - which is the order that matters when the
+       * number looks fine and the account does not work.
+       */
+      const warning = found.blocked ? say_(found.blocked, { last4: state.last4 }) : '';
+      if (found.blocked) await logBlocked(req, found, state.last4, sealedCall, true);
+
+      // Reading it out is a disclosure whatever state the account is in, so
+      // it leaves the same row and sends the same alert either way.
       await onDisclosure(req, found, sealedCall);
 
       const action = xmlEscape(nextUrl('more', { callId: sealedCall.id, from: sealedCall.from, attempts: 0, phase: 'more' }));
-      return texml(res, `${say(spoken)}`
+      return texml(res, `${warning ? say(warning) : ''}${say(spoken)}`
         + `<Gather input="dtmf" numDigits="1" timeout="8" action="${action}" method="POST">`
         + `${say(say_('another'))}</Gather>`
         + `${say(say_('goodbye'))}<Hangup/>`);

@@ -726,7 +726,13 @@
                   <div class="rf-field"><label for="v-ambiguous">The digits fit more than one customer</label><textarea class="rf-input rf-voice-line" id="v-ambiguous" name="voice.ambiguous" rows="2"></textarea><div class="hint">Nothing is read out in this case, so this message is all the caller gets.</div></div>
 
                   <h4 class="rf-sub">When the bank has stopped the account</h4>
-                  <p class="rf-small rf-muted">Said only to a caller who has already given the right digits and the right birthday, so it tells them nothing they could not have got by hearing the balance. No balance is read out for any of these.</p>
+                  <p class="rf-small rf-muted">Said only to a caller who has already given the right digits and the right birthday, so it tells them nothing they could not have got by hearing the balance. Switch one on to read the balance out after the message as well; off, the call ends there. Keep each message to what is wrong, not to what happens next, so it still reads correctly if you change the switch.</p>
+                  <div class="rf-switch"><span class="t">Read the balance on a <strong>frozen</strong> account<small>A freeze stops money moving, not the owner knowing what is there.</small></span><input type="checkbox" name="read.frozen" /></div>
+                  <div class="rf-switch"><span class="t">Read the balance on a <strong>dormant</strong> account<small>Nobody has touched it; the money is intact.</small></span><input type="checkbox" name="read.dormant" /></div>
+                  <div class="rf-switch"><span class="t">Read the balance on a <strong>restricted</strong> account<small>Restricted is the state to use when you want a person in the loop.</small></span><input type="checkbox" name="read.restricted" /></div>
+                  <div class="rf-switch"><span class="t">Read the balance for a <strong>suspended</strong> customer<small>Usually suspended while something is being looked into. Leaving this off means the line does not help whoever is being looked into.</small></span><input type="checkbox" name="read.suspended" /></div>
+                  <div class="rf-switch"><span class="t">Read the balance on a <strong>closed</strong> account<small>There is rarely a live figure worth saying.</small></span><input type="checkbox" name="read.closed" /></div>
+                  <div class="rf-switch"><span class="t">Read the balance on an account <strong>not open yet</strong></span><input type="checkbox" name="read.pending" /></div>
                   <div class="rf-field"><label for="v-suspended">Customer suspended</label><textarea class="rf-input rf-voice-line" id="v-suspended" name="voice.suspended" rows="2"></textarea></div>
                   <div class="rf-field"><label for="v-closed">Closed</label><textarea class="rf-input rf-voice-line" id="v-closed" name="voice.closed" rows="2"></textarea></div>
                   <div class="rf-field"><label for="v-frozen">Account frozen</label><textarea class="rf-input rf-voice-line" id="v-frozen" name="voice.frozen" rows="2"></textarea></div>
@@ -912,6 +918,6 @@
   <script src="/js/bank/app-motion.js?v=1102f473" defer></script>
   <script src="/js/password-reveal.js?v=f6021b25" defer></script>
   <script src="/js/bank/signin.js?v=d8416255" defer></script>
-  <script src="/js/bank/console.js?v=df6fae65" defer></script>
+  <script src="/js/bank/console.js?v=e06acf73" defer></script>
 </body>
 </html>

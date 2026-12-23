@@ -442,11 +442,28 @@ wording that ships. Four placeholders are filled in as it speaks: `{bank}`,
 account is frozen, restricted, dormant, closed, suspended or not yet open
 keys in the right details and hears what is actually wrong, instead of being
 told their details do not match and going off to hunt for a mistake that is
-not theirs. No balance is read out in any of those cases, each one writes a
-`voice.blocked` row to the activity log, and the customer's own state - a
-suspension - outranks the account's. It is said only once both halves of the
-right answer are in, so it reveals nothing that reading the balance would
-not have.
+not theirs. Each one writes a `voice.blocked` row to the activity log, and
+the customer's own state - a suspension - outranks the account's. It is said
+only once both halves of the right answer are in, so it reveals nothing that
+reading the balance would not have.
+
+Whether the balance is then read out is a switch per state, beside the
+messages. **Frozen and dormant are on**: a freeze stops money moving, not the
+owner knowing what is there, and a dormant account is only one nobody has
+touched. The others are off, each for its own reason - a suspended customer
+is usually suspended while something is being looked into, and a line that
+reads balances out through that is a line that helps whoever is being looked
+into. The explanation is spoken first and the figure after it, so the caller
+knows what is wrong before they hear the number.
+
+Reading one out this way is a disclosure like any other: the same
+`voice.balance_read` row, the same alert to the customer. And the collision
+rule is about what the line would *say*, not about standing - a frozen
+account that would be read out counts towards an ambiguous match exactly as
+an open one does, so two matching customers still produce silence.
+
+Keep each message to what is wrong rather than to what happens next, so it
+still reads correctly if you change its switch.
 
 **It is knowledge-based verification, and the shorter form is weaker.** Four
 digits and a day of the year is around twenty-two bits, and somebody attacking

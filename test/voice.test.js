@@ -267,6 +267,32 @@ function actionOf(texml) {
           'the balance read out is the one belonging to that telephone');
       });
 
+      await check('a frozen twin counts towards the collision, because it would be read out too', async () => {
+        /*
+         * The collision rule has to be about what the line would say, not
+         * about which accounts are in good standing. A frozen account reads
+         * its balance out, so a frozen twin is every bit as much a wrong
+         * person to read out as an active one.
+         */
+        await db.users.update(twin.id, { mobile: '' });   // no tiebreak this time
+        await db.accounts.update(twinAccount.id, { status: 'frozen' });
+        const before = (await db.activity.find({ action: 'voice.balance_read' })).length;
+        const start = await call(base, '/api/telnyx/voice', { CallSid: 'c-10', From: '+16145550902', Direction: 'inbound' });
+        const entered = await call(base, actionOf(start.body), { CallSid: 'c-10', From: '+16145550902', Digits: last4 });
+        const said = (await call(base, actionOf(entered.body), { CallSid: 'c-10', From: '+16145550902', Digits: birthday })).body;
+        assert.match(spoken(said), /match more than one account/i);
+        assert.doesNotMatch(spoken(said), /dollars/);
+        assert.strictEqual((await db.activity.find({ action: 'voice.balance_read' })).length, before);
+
+        // Closed does not read out, so a closed twin is not a collision: the
+        // live account answers and the closed one is simply not in the way.
+        await db.accounts.update(twinAccount.id, { status: 'closed' });
+        const start2 = await call(base, '/api/telnyx/voice', { CallSid: 'c-11', From: '+16145550903', Direction: 'inbound' });
+        const entered2 = await call(base, actionOf(start2.body), { CallSid: 'c-11', From: '+16145550903', Digits: last4 });
+        const said2 = (await call(base, actionOf(entered2.body), { CallSid: 'c-11', From: '+16145550903', Digits: birthday })).body;
+        assert.match(spoken(said2), /dollars/, 'the live account still answers');
+      });
+
       await db.accounts.update(twinAccount.id, { status: 'closed' });
       await db.users.update(twin.id, { status: 'closed' });
     });
@@ -325,40 +351,91 @@ function actionOf(texml) {
        * the same bar the balance sits behind, so it gives nothing away that
        * reading the balance would not have.
        */
-      const settingsLib = require(path.join(ROOT, 'src/bank/settings'));
-      const words = (await settingsLib.get()).voice;
-
       const ask = async (id) => {
         const start = await call(base, '/api/telnyx/voice', { CallSid: id, From: '+16145550202', Direction: 'inbound' });
         const entered = await call(base, actionOf(start.body), { CallSid: id, From: '+16145550202', Digits: last4 });
         return (await call(base, actionOf(entered.body), { CallSid: id, From: '+16145550202', Digits: birthday })).body;
       };
 
-      for (const [state, key] of [['frozen', 'frozen'], ['restricted', 'restricted'], ['dormant', 'dormant'], ['closed', 'closed']]) {
+      // Off by default: the message, the sign-off, and no figure.
+      for (const state of ['restricted', 'closed']) {
         await db.accounts.update(account.id, { status: state });
-        const said = await ask(`c-s-${state}`);
-        assert.match(said, new RegExp(words[key].split('.')[0].replace(/[.*+?^${}()|[\]\\]/g, '\\$&'), 'i'),
-          `an account marked ${state} is told so`);
+        const said = spoken(await ask(`c-s-${state}`));
+        assert.match(said, /speak to us/i, `an account marked ${state} is told what is wrong`);
         assert.doesNotMatch(said, /dollars/, `and no balance is read out for a ${state} account`);
         assert.doesNotMatch(said, /did not match/i, 'and it is not called a wrong answer');
-        assert.match(said, /<Hangup\/>/);
+        assert.match(said, /Goodbye/, 'the call still signs off properly');
+      }
+
+      // On by default: the warning first, then the figure, then the usual end.
+      for (const state of ['frozen', 'dormant']) {
+        await db.accounts.update(account.id, { status: state });
+        const body = await ask(`c-s-${state}`);
+        const said = spoken(body);
+        assert.match(said, new RegExp(state, 'i'), `a ${state} account is told so`);
+        assert.match(said, new RegExp(voice.moneyToWords(account.balance).replace(/[.*+?^${}()|[\]\\]/g, '\\$&')),
+          `and still hears the balance, because a ${state} account's money is intact`);
+        assert.ok(said.indexOf(state) < said.indexOf('has a balance'),
+          'the warning comes before the number, which is the order that matters');
+        assert.match(body, /<Gather/, 'and another account can still be asked for');
       }
       await db.accounts.update(account.id, { status: 'active' });
 
       // The customer's own state outranks the account's: somebody whose whole
       // relationship is suspended should hear that, not that one account of
-      // theirs is dormant.
+      // theirs is dormant - and a suspension reads out no balance.
       await db.accounts.update(account.id, { status: 'dormant' });
       await db.users.update(customer.id, { status: 'suspended' });
-      const said = await ask('c-s-user');
+      const said = spoken(await ask('c-s-user'));
       assert.match(said, /hold on this account/i, 'the customer being suspended is what is said');
       assert.doesNotMatch(said, /dormant/i);
+      assert.doesNotMatch(said, /dollars/, 'and nothing is read out while a customer is suspended');
       await db.users.update(customer.id, { status: 'active' });
       await db.accounts.update(account.id, { status: 'active' });
 
       const logged = await db.activity.find({ action: 'voice.blocked' });
-      assert.strictEqual(logged.length, 5, 'each one is on the record, so staff can see who rang about what');
+      assert.strictEqual(logged.length, 5, 'each one is on the record, read out or not');
       assert.strictEqual(logged[0].channel, 'phone');
+      assert.ok(logged.some((r) => /the balance was read out/.test(r.detail)), 'and the row says which it was');
+      assert.ok(logged.some((r) => /no balance was read out/.test(r.detail)));
+    });
+
+    await check('reading a stopped account out is a disclosure like any other', async () => {
+      const before = (await db.activity.find({ action: 'voice.balance_read' })).length;
+      const alertsBefore = (await db.alerts.find({ user_id: customer.id, type: 'phone_balance' })).length;
+      await db.accounts.update(account.id, { status: 'frozen' });
+      const start = await call(base, '/api/telnyx/voice', { CallSid: 'c-d1', From: '+16145550606', Direction: 'inbound' });
+      const entered = await call(base, actionOf(start.body), { CallSid: 'c-d1', From: '+16145550606', Digits: last4 });
+      await call(base, actionOf(entered.body), { CallSid: 'c-d1', From: '+16145550606', Digits: birthday });
+      await db.accounts.update(account.id, { status: 'active' });
+      assert.strictEqual((await db.activity.find({ action: 'voice.balance_read' })).length, before + 1,
+        'the activity row is written whatever state the account is in');
+      assert.strictEqual((await db.alerts.find({ user_id: customer.id, type: 'phone_balance' })).length, alertsBefore + 1,
+        'and the customer is told it happened');
+    });
+
+    await check('an operator can switch a state on or off, and the line follows', async () => {
+      const settingsLib = require(path.join(ROOT, 'src/bank/settings'));
+      const ask = async (id) => {
+        const start = await call(base, '/api/telnyx/voice', { CallSid: id, From: '+16145550707', Direction: 'inbound' });
+        const entered = await call(base, actionOf(start.body), { CallSid: id, From: '+16145550707', Digits: last4 });
+        return spoken((await call(base, actionOf(entered.body), { CallSid: id, From: '+16145550707', Digits: birthday })).body);
+      };
+      try {
+        await db.accounts.update(account.id, { status: 'restricted' });
+        await settingsLib.save({ voiceReadBalance: { restricted: true } });
+        assert.match(await ask('c-sw1'), /dollars/, 'switched on, restricted now reads out');
+
+        await db.accounts.update(account.id, { status: 'frozen' });
+        await settingsLib.save({ voiceReadBalance: { frozen: false } });
+        const quiet = await ask('c-sw2');
+        assert.doesNotMatch(quiet, /dollars/, 'switched off, frozen no longer reads out');
+        assert.match(quiet, /frozen/i, 'but still says what is wrong');
+        assert.match(quiet, /Goodbye/, 'and still signs off');
+      } finally {
+        await settingsLib.save({ voiceReadBalance: { restricted: false, frozen: true } });
+        await db.accounts.update(account.id, { status: 'active' });
+      }
     });
 
     await check('an operator can change what the line says, without a deploy', async () => {

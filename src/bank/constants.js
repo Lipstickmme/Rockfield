@@ -219,12 +219,19 @@ const VOICE_MESSAGES = {
 
   // The account is found, and the bank has stopped it. One per state the
   // console can put an account or a customer into.
-  suspended: 'There is a hold on this account and we cannot read a balance out on this line. Please speak to us and we will sort it out. Goodbye.',
-  closed: 'This account is closed, so there is no balance to read out. If that is not what you expected, please speak to us. Goodbye.',
-  frozen: 'This account is frozen, so we cannot read a balance out on this line. Please speak to us and we will sort it out. Goodbye.',
-  restricted: 'There is a restriction on this account and we cannot read a balance out on this line. Please speak to us and we will sort it out. Goodbye.',
-  dormant: 'This account is dormant. Please speak to us to use it again. Goodbye.',
-  pending: 'This account is not open yet. Please speak to us if you were expecting it to be. Goodbye.',
+  /*
+   * Each of these says what is wrong and nothing about what happens next,
+   * because what happens next is the operator's to choose: voiceReadBalance
+   * decides whether the balance follows, and a sentence promising either way
+   * would contradict half the settings it can be read under. The sign-off is
+   * added by the line when the call ends here.
+   */
+  suspended: 'There is a hold on this account. Please speak to us and we will sort it out.',
+  closed: 'This account is closed. If that is not what you expected, please speak to us.',
+  frozen: 'This account is frozen, so nothing can move in or out of it until we lift that. Please speak to us about it.',
+  restricted: 'There is a restriction on this account. Please speak to us and we will sort it out.',
+  dormant: 'This account is dormant, so you will need to speak to us before using it again.',
+  pending: 'This account is not open yet. Please speak to us if you were expecting it to be.',
 
   // After the balance.
   another: 'For another account, press one. Otherwise you may hang up.',
@@ -326,6 +333,35 @@ const DEFAULT_SETTINGS = {
    * they themselves just gave.
    */
   voice: { ...VOICE_MESSAGES },
+
+  /*
+   * Whether the balance is still read out for an account the bank has
+   * stopped, one state at a time.
+   *
+   * Frozen and dormant are on: those are accounts whose money is intact and
+   * whose owner has every right to hear the figure - a freeze stops money
+   * moving, not the customer knowing what is there, and a dormant account is
+   * only one nobody has touched. The explanation is spoken first and the
+   * balance after it, so the caller hears what is wrong before the number.
+   *
+   * The rest are off, and each for its own reason rather than out of
+   * tidiness. A suspended customer is usually suspended while something is
+   * being looked into, and a line that reads balances out through that is a
+   * line that helps whoever is being looked into. Restricted is the state the
+   * console uses when the bank wants a person in the loop. Closed and pending
+   * have no live figure worth saying.
+   *
+   * Reading one out here is a disclosure like any other: it writes the same
+   * activity row and sends the same alert to the customer.
+   */
+  voiceReadBalance: {
+    frozen: true,
+    dormant: true,
+    restricted: false,
+    suspended: false,
+    closed: false,
+    pending: false,
+  },
 };
 
 /** Security questions offered at enrollment. */

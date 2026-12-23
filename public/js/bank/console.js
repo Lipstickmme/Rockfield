@@ -1393,6 +1393,9 @@
     qsa('[name^="voice."]', form).forEach((el) => {
       el.value = (s.voice && s.voice[el.name.slice(6)]) || '';
     });
+    qsa('[name^="read."]', form).forEach((el) => {
+      el.checked = Boolean(s.voiceReadBalance && s.voiceReadBalance[el.name.slice(5)]);
+    });
     set('investEnabled', s.investEnabled);
     const codeField = qs('[data-invest-code]', form);
     // Already on: nothing to unlock, so the code box is out of the way.
@@ -1457,6 +1460,9 @@
         // how an operator puts the wording we ship back.
         voice: Object.fromEntries(
           qsa('[name^="voice."]', form).map((el) => [el.name.slice(6), (el.value || '').trim()])
+        ),
+        voiceReadBalance: Object.fromEntries(
+          qsa('[name^="read."]', form).map((el) => [el.name.slice(5), el.checked])
         ),
         limits,
         fees,

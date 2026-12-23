@@ -29,7 +29,7 @@ const { asyncHandler, fail, toCents, trimmed, money, page, csv } = require('../.
 const {
   BANK, PRODUCTS, ACCOUNT_TYPES, CATEGORIES, TRANSACTION_METHODS,
   US_STATES, SECURITY_QUESTIONS, DOCUMENT_KINDS, REJECTION_REASONS, ALERT_TYPES,
-  VOICE_MESSAGES,
+  VOICE_MESSAGES, DEFAULT_SETTINGS,
 } = require('../../bank/constants');
 
 const nowIso = () => new Date().toISOString();
@@ -1182,6 +1182,18 @@ const updateSettings = asyncHandler(async (req, res) => {
       clean[key] = String(incoming.voice[key] == null ? '' : incoming.voice[key]).trim().slice(0, 400);
     });
     incoming.voice = clean;
+  }
+
+  // The same treatment for the switches beside those messages: known states
+  // only, and a real boolean rather than whatever a form sent.
+  if (incoming.voiceReadBalance && typeof incoming.voiceReadBalance === 'object') {
+    const clean = {};
+    Object.keys(DEFAULT_SETTINGS.voiceReadBalance).forEach((key) => {
+      if (!(key in incoming.voiceReadBalance)) return;
+      const value = incoming.voiceReadBalance[key];
+      clean[key] = value === true || value === 'true' || value === 'on';
+    });
+    incoming.voiceReadBalance = clean;
   }
 
   const saved = await settingsLib.save(incoming);
