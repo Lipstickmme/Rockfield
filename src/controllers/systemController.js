@@ -343,6 +343,26 @@ exports.health = async (req, res) => {
     );
   }
 
+  /*
+   * Left set after it has done its job, which is the easy thing to do: it is
+   * removed by hand, in another system, once the thing it fixed is working
+   * and attention has moved on.
+   *
+   * It is not harmless there. reconcileAdmin runs on every cold start, so the
+   * password goes back to the environment's each time the host starts a new
+   * instance. An administrator who then changes their password in the console
+   * finds it quietly reverted hours later, with nothing to connect the two,
+   * and the value that keeps winning is sitting in a dashboard that anyone
+   * with deploy access can read.
+   */
+  if (resetRequested && matching) {
+    warnings.push(
+      'BANK_ADMIN_RESET is still set. It has done its job - the administrator password now matches BANK_ADMIN_PASSWORD - '
+      + 'but while it stays set the password is reset from the environment on every cold start. A password changed in the '
+      + 'console will be silently reverted. Remove BANK_ADMIN_RESET and redeploy.'
+    );
+  }
+
   if (admins && admins.some((a) => a.lockedUntil && a.lockedUntil > new Date().toISOString())) {
     warnings.push('An administrator account is locked after too many failed sign-ins. It unlocks on its own; the lock expiry is in bank.administrators.');
   }
