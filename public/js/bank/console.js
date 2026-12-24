@@ -1444,6 +1444,9 @@
         // Trimmed, and sent even when empty: clearing a field at the console
         // has to be able to take the detail back off the site.
         supportHours: (values.supportHours || '').trim(),
+        supportPhone: (values.supportPhone || '').trim(),
+        fraudPhone: (values.fraudPhone || '').trim(),
+        internationalPhone: (values.internationalPhone || '').trim(),
         mailingAddress: (values.mailingAddress || '').trim(),
         announcement: values.announcement || '',
         announcementLevel: values.announcementLevel,

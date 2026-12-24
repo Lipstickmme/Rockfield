@@ -1228,6 +1228,52 @@ async function withApp(env, fn) {
     console.log(`  ok  all ${FIELDS.length} public contact fields have somewhere to appear`);
   }
 
+  /*
+   * Every box on the console's Settings form must actually be sent when it
+   * is saved.
+   *
+   * The failure is quiet and convincing. A field added to the form and to
+   * the code that fills it, but not to the payload the form submits, looks
+   * completely normal: the operator types a value, presses Save, is told the
+   * settings were saved - truthfully, the other fields were - and the box
+   * still shows what they typed, because a form keeps its values after
+   * submit. Only a reload reveals that the value never left the browser.
+   * That is how the telephone numbers shipped.
+   *
+   * Reading the two lists apart is cheap and catches it at the source.
+   */
+  {
+    const consoleJs = fs.readFileSync(`${ROOT}/public/js/bank/console.js`, 'utf8');
+    const pagesJs = fs.readFileSync(`${ROOT}/src/bank/site/pages-console.js`, 'utf8');
+
+    const formStart = pagesJs.indexOf('rf-settings-form');
+    assert.ok(formStart > 0, 'the settings form should be findable');
+    // Bounded at its own closing tag: the console page carries several other
+    // forms, and a fixed-size window runs straight into them.
+    const formEnd = pagesJs.indexOf('</form>', formStart);
+    assert.ok(formEnd > formStart, 'the settings form should be closed');
+    const formHtml = pagesJs.slice(formStart, formEnd);
+    const named = [...formHtml.matchAll(/name="([a-zA-Z][a-zA-Z0-9]*)"/g)].map((m) => m[1]);
+    assert.ok(named.length >= 15, `expected the settings boxes, saw ${named.length}`);
+
+    // voice.* and read.* are gathered in bulk by selector; this one is sent
+    // only when the operator is unlocking the feature, not on every save.
+    const elsewhere = new Set(['investUnlockCode']);
+    const submitStart = consoleJs.indexOf("api.put('/admin/settings'");
+    assert.ok(submitStart > 0, 'the settings submit should be findable');
+    const payload = consoleJs.slice(submitStart, consoleJs.indexOf('});', submitStart));
+
+    const unsent = [...new Set(named)]
+      .filter((key) => !elsewhere.has(key))
+      .filter((key) => !new RegExp(`\\b${key}\\s*:`).test(payload));
+    assert.deepStrictEqual(
+      unsent, [],
+      'every named box on the Settings form must appear in the payload it submits, '
+      + 'or an operator can type a value, be told it saved, and lose it on reload'
+    );
+    console.log(`  ok  all ${[...new Set(named)].length - elsewhere.size} Settings boxes are actually submitted`);
+  }
+
   console.log('\nserver suite passed');
   process.exit(0);
 })().catch((err) => {
