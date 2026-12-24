@@ -485,16 +485,42 @@ https://<your-domain>/api/telnyx/voice
 
 3. Assign the number to that application.
 
-4. Copy your **public key** into the Vercel environment as
-   `TELNYX_PUBLIC_KEY`, and redeploy. It is on the account, not on the
-   application: Mission Control Portal, **Account Settings > Keys &
-   Credentials > Public Key**. One key signs every webhook your account
-   receives, voice and messaging alike.
+4. Set `TELNYX_API_KEY` and `TELNYX_ACCOUNT_SID` in the Vercel environment,
+   and redeploy.
 
-   **Without that key the line is closed** and every request is refused with
-   `401 invalid_signature`. This is deliberate: an endpoint that answers
-   anything posted at it is a balance oracle anybody can sit and grind, and the
-   signature is what makes "a call" mean a call Telnyx actually received.
+   **Telnyx does not sign TeXML requests.** Ed25519 signing applies to the
+   products that document it, and TeXML is not one of them: there is no
+   `telnyx-signature-ed25519` header on an instruction request at all. A
+   webhook that demands one refuses every call there will ever be, however
+   correct everything else is. `TELNYX_PUBLIC_KEY` is for signed webhooks
+   elsewhere and **will not open this line** - setting it and waiting for
+   calls to work is a day lost, which is how this was found.
+
+   What Telnyx documents for TeXML, under Best Practices for instruction
+   fetching, is to *verify the CallSid to ensure the request is legitimate*.
+   So the bank asks Telnyx whether the call exists on your account, through
+   `GET /v2/texml/Accounts/{AccountSid}/Calls/{CallSid}`. A stranger who
+   finds the webhook URL cannot invent a CallSid that Telnyx will vouch for.
+
+   It is one request per telephone call, not per keypress: the first
+   instruction request is verified, and every step after it carries sealed
+   state that only this application can read. That keeps the line quick,
+   which Telnyx asks for, without leaving the later steps open.
+
+   **Without both of those the line is closed** and every request is refused.
+   This is deliberate: an endpoint that answers anything posted at it is a
+   balance oracle anybody can sit and grind. A call that cannot be confirmed
+   is refused rather than trusted, including when Telnyx itself is slow or
+   down - the alternative is that the way to be read a stranger's balance is
+   to make that check fail.
+
+   `TELNYX_ACCOUNT_SID` is the `AccountSid` on any TeXML request, or from the
+   portal. `TELNYX_API_KEY` is the same key the text-message codes use.
+
+   If calls still fail, ring once and read the **`voice.refused`** row in the
+   activity log, or `GET /api/telnyx/voice` in a browser: both say which check
+   turned the call away and what to set. `/api/health?probe=1` reports
+   `bank.voice.callVerification`.
 
 5. Publish the number **at the staff console**: `/admin`, then **Settings**,
    then **Telephone** under *How to reach us*. It appears in the site footer,

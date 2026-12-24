@@ -11,6 +11,7 @@
 const config = require('../utils/config');
 const { getSupabase } = require('../utils/supabase');
 const security = require('../bank/security');
+const telnyxCalls = require('../bank/telnyxCalls');
 
 /**
  * `GET /api/health?probe=1` asks Postgres for one row of every column the
@@ -327,22 +328,33 @@ exports.health = async (req, res) => {
   /*
    * Whether the telephone line can answer at all.
    *
-   * Without TELNYX_PUBLIC_KEY the webhook refuses every request with 401 and
-   * the caller hears nothing useful - which is right, because an endpoint
-   * that answers anything posted at it is a balance oracle anybody can sit
-   * and grind. The trouble is that from the outside a closed line and a
-   * misconfigured number look identical, and nothing here reported either.
-   * Somebody rings, it does not work, and there is no way to tell whether
-   * the fault is the key, the number, or the application.
+   * Telnyx does not sign TeXML instruction requests - Ed25519 signing covers
+   * the products that document it, and TeXML is not one. What Telnyx
+   * documents for TeXML is to verify the CallSid, so that is what the webhook
+   * does, and it needs an API key and the account id to do it. Without them
+   * every call is refused, which is right, because an endpoint that answers
+   * anything posted at it is a balance oracle anybody can sit and grind.
+   *
+   * The trouble is that from the outside a closed line and a misconfigured
+   * number look identical. This cost days: the key that was set was the
+   * public key, which is for signed webhooks and has no bearing on TeXML at
+   * all, so everything looked configured and nothing worked.
    */
+  const voiceVerifies = telnyxCalls.configured();
   const voiceKey = String(process.env.TELNYX_PUBLIC_KEY || '').trim();
   const voiceUnsigned = /^(1|true|yes|on)$/i.test(String(process.env.TELNYX_VOICE_ALLOW_UNSIGNED || ''));
-  if (!voiceKey) {
+  if (!voiceVerifies) {
+    const missing = [
+      !String(process.env.TELNYX_API_KEY || '').trim() ? 'TELNYX_API_KEY' : null,
+      !String(process.env.TELNYX_ACCOUNT_SID || '').trim() ? 'TELNYX_ACCOUNT_SID' : null,
+    ].filter(Boolean).join(' and ');
     warnings.push(
-      'TELNYX_PUBLIC_KEY is not set, so the telephone line is closed: every call is refused with '
-      + '401 invalid_signature before it reaches the bank, whatever number it comes from. The key is on your '
-      + 'Telnyx account, under Account Settings then Keys & Credentials - it is the account-level public key, '
-      + 'not something on the TeXML application page. Until it is set, no call can work.'
+      `${missing} not set, so the telephone line is closed: every call is refused before it reaches the bank, `
+      + 'whatever number it comes from. Telnyx does not sign TeXML requests, so the bank confirms the CallSid with '
+      + 'Telnyx instead, which is what Telnyx documents, and it cannot do that without these. '
+      + (voiceKey
+        ? 'TELNYX_PUBLIC_KEY is set, and it is for signed webhooks: it does not open this line.'
+        : 'TELNYX_PUBLIC_KEY is for signed webhooks and is not what this needs.')
     );
   } else if (voiceUnsigned) {
     warnings.push(
@@ -706,10 +718,16 @@ exports.health = async (req, res) => {
       // answer. A closed line and a misconfigured number look the same from
       // the outside, so the first is worth stating plainly.
       voice: {
+        callVerification: voiceVerifies ? 'on' : 'not configured',
+        apiKeySet: Boolean(String(process.env.TELNYX_API_KEY || '').trim()),
+        accountSidSet: Boolean(String(process.env.TELNYX_ACCOUNT_SID || '').trim()),
         publicKeySet: Boolean(voiceKey),
         allowUnsigned: voiceUnsigned,
         webhookPath: '/api/telnyx/voice',
         encryptionKeySet: Boolean(process.env.BANK_ENCRYPTION_KEY),
+        baseUrl: config.baseUrl(),
+        note: 'TeXML requests are not signed; the CallSid is confirmed with Telnyx instead. '
+          + 'publicKeySet is for signed webhooks and does not open the line.',
       },
       seedState: seedRun && seedRun.ran ? (await seed.seedState()).state : state.state,
       // What this particular server process has seen. On a serverless host

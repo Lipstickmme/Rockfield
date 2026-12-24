@@ -42,6 +42,7 @@ const sms = require('../bank/sms');
 const voice = require('../bank/voice');
 const config = require('../utils/config');
 const telnyx = require('../utils/telnyxSignature');
+const telnyxCalls = require('../bank/telnyxCalls');
 const { BANK, ACCOUNT_TYPES, VOICE_MESSAGES, DEFAULT_SETTINGS } = require('../bank/constants');
 const contact = require('../bank/contact');
 
@@ -472,6 +473,80 @@ async function recordRefusal(req, reason) {
   }).catch(() => {});
 }
 
+/** What an operator reading a refusal in the delivery log needs to do next. */
+const REFUSAL_HELP = {
+  call_verification_not_configured:
+    'TeXML requests are not signed, so this bank verifies the CallSid with Telnyx instead, which is what Telnyx '
+    + 'documents. Set TELNYX_API_KEY and TELNYX_ACCOUNT_SID. TELNYX_PUBLIC_KEY is for signed webhooks and has no '
+    + 'bearing on this: a correct one will not open the line.',
+  call_not_found:
+    'Telnyx does not recognise this CallSid on the configured account, so the request was not about a real call. '
+    + 'If real calls are being refused, check TELNYX_ACCOUNT_SID is the account the number belongs to.',
+  api_key_rejected: 'Telnyx refused TELNYX_API_KEY. Check the key is current and has API access.',
+  wrong_account: 'The AccountSid on the request is not TELNYX_ACCOUNT_SID.',
+  verification_timed_out:
+    'Telnyx did not answer in time when asked to confirm the call, so the request was refused rather than trusted.',
+  verification_failed: 'The call could not be confirmed with Telnyx because the request to them failed.',
+  raw_body_unavailable:
+    'The request body was parsed and consumed before this application saw it, so there were no bytes left to check '
+    + 'the signature against. This is a hosting problem, not a key problem.',
+  signature_mismatch:
+    'This request carried a signature that did not verify. Set TELNYX_PUBLIC_KEY to the account-level public key '
+    + 'from Telnyx, under Account Settings then Keys & Credentials.',
+};
+
+/**
+ * Whether this request is really Telnyx, really about a real call.
+ *
+ * Telnyx does not sign TeXML instruction requests. Ed25519 signing applies to
+ * "products that document" it and TeXML is not among them: there is no
+ * telnyx-signature-ed25519 header on these at all, so a gate that demands one
+ * refuses every call there will ever be. That is what was wrong with the line.
+ *
+ * What Telnyx documents for TeXML instead, under Best Practices, is to verify
+ * the CallSid to ensure the request is legitimate. So:
+ *
+ *  - A signature, if one is ever sent, is still checked. Telnyx may extend
+ *    signing to TeXML, and a signed request that fails verification is
+ *    refused rather than waved through on the TeXML path.
+ *  - AccountSid must be ours, where we know what ours is. Cheap, and it turns
+ *    away anything that simply found the URL.
+ *  - The first instruction request of a call has its CallSid confirmed with
+ *    Telnyx. A stranger cannot invent one that Telnyx will vouch for.
+ *  - Later steps are authenticated by the sealed state this application
+ *    issued and only it can read, so they cost no further round trip. Telnyx
+ *    asks for low response times on a voice path, and one check per call
+ *    rather than per keypress is how to give them that without leaving the
+ *    later steps open.
+ */
+async function authenticate(req, step) {
+  if (/^(1|true|yes|on)$/i.test(String(process.env.TELNYX_VOICE_ALLOW_UNSIGNED || ''))
+    && !config.isDeployed()) {
+    return { ok: true, unverified: true };
+  }
+
+  const signed = Boolean(req.headers && req.headers['telnyx-signature-ed25519']);
+  if (signed) {
+    const checked = checkSignature(req);
+    if (!checked.ok) return checked;
+    return { ok: true, by: 'signature' };
+  }
+
+  const body = req.body || {};
+  if (!telnyxCalls.accountMatches(body.AccountSid)) {
+    return { ok: false, reason: 'wrong_account' };
+  }
+
+  if (step !== 'start') return { ok: true, by: 'sealed_state' };
+
+  if (!telnyxCalls.configured()) {
+    return { ok: false, reason: 'call_verification_not_configured' };
+  }
+  const real = await telnyxCalls.verify(body.CallSid || body.CallSidLegacy);
+  if (!real.ok) return real;
+  return { ok: true, by: 'call_id' };
+}
+
 function checkSignature(req) {
   const key = process.env.TELNYX_PUBLIC_KEY || '';
   /*
@@ -503,25 +578,22 @@ async function handle(req, res) {
       return hangUp(res, say_('unavailable'));
     }
 
-    const signature = checkSignature(req);
+    const step = String(req.query.step || 'start');
+
+    const signature = await authenticate(req, step);
     if (!signature.ok) {
       console.warn('[rockfield] voice webhook rejected:', signature.reason);
       await recordRefusal(req, signature.reason);
       // Not TeXML: nothing is on the telephone to hear it, and a provider's
       // delivery log is where this is actually read.
       return res.status(401).json({
-        error: 'invalid_signature',
+        error: 'unverified_request',
         reason: signature.reason,
-        message: signature.reason === 'raw_body_unavailable'
-          ? 'The request body was parsed and consumed before this application saw it, so there were no bytes left to '
-            + 'check the signature against. This is a hosting problem, not a key problem: TELNYX_PUBLIC_KEY may well be '
-            + 'correct. Nothing is wrong with the Telnyx application either.'
-          : 'Telnyx webhook signature could not be verified. Set TELNYX_PUBLIC_KEY to the account-level public key from '
-            + 'Telnyx, under Account Settings then Keys & Credentials.',
+        message: REFUSAL_HELP[signature.reason]
+          || 'The request could not be shown to be a real call on this Telnyx account.',
       });
     }
 
-    const step = String(req.query.step || 'start');
     const call = callFrom(req);
     const digits = String((req.body && (req.body.Digits || req.body.digits)) || '').replace(/\D/g, '');
 

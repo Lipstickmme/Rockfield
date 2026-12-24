@@ -16,6 +16,7 @@
 const express = require('express');
 const limiter = require('../middleware/rateLimiter');
 const voice = require('../controllers/voiceController');
+const telnyxCalls = require('../bank/telnyxCalls');
 
 const router = express.Router();
 
@@ -120,12 +121,17 @@ router.get('/voice', (req, res) => {
   res.json({
     endpoint: 'rockfield-voice-webhook',
     reachedOn: String(req.headers['x-forwarded-host'] || req.headers.host || ''),
-    expects: 'POST from Telnyx, form-encoded or JSON, signed with your account public key',
-    publicKeySet: Boolean(String(process.env.TELNYX_PUBLIC_KEY || '').trim()),
+    expects: 'POST from Telnyx, form-encoded. TeXML requests are not signed.',
+    callVerification: telnyxCalls.configured() ? 'on' : 'not configured',
+    apiKeySet: Boolean(String(process.env.TELNYX_API_KEY || '').trim()),
+    accountSidSet: Boolean(String(process.env.TELNYX_ACCOUNT_SID || '').trim()),
     encryptionKeySet: Boolean(process.env.BANK_ENCRYPTION_KEY),
-    note: 'Point the TeXML application here, with Voice Method POST. If reachedOn is not the '
-      + 'host configured at Telnyx, the webhook is going through a redirect. If publicKeySet is '
-      + 'false, every call is refused with 401 whatever else is right.',
+    note: 'Point the TeXML application here, with Voice Method POST. Telnyx does not sign TeXML '
+      + 'instruction requests, so the CallSid is confirmed with Telnyx instead, as Telnyx '
+      + 'documents. If callVerification is not configured, every call is refused whatever else is '
+      + 'right: set TELNYX_API_KEY and TELNYX_ACCOUNT_SID. TELNYX_PUBLIC_KEY is for signed '
+      + 'webhooks and does not open this line. If reachedOn is not the host configured at Telnyx, '
+      + 'the webhook is going through a redirect.',
   });
 });
 

@@ -149,7 +149,7 @@ function actionOf(texml) {
     await check('an unsigned request is refused, and reaches no account', async () => {
       const res = await call(base, '/api/telnyx/voice', { CallSid: 'c-unsigned', Direction: 'inbound' }, { signed: false });
       assert.strictEqual(res.status, 401, res.body);
-      assert.match(res.body, /invalid_signature/);
+      assert.match(res.body, /unverified_request/);
       assert.doesNotMatch(res.body, /<Response>/, 'nothing is said to a caller who is not one');
     });
 
@@ -350,6 +350,103 @@ function actionOf(texml) {
       assert.match(res.body, /<Gather/, 'one number being set aside does not close the line');
     });
 
+    await check('a real TeXML call, which carries no signature, is answered', async () => {
+      /*
+       * The shape Telnyx actually sends: form-encoded, POST, no signature
+       * header of any kind. The bank proves the call by asking Telnyx
+       * whether the CallSid exists, which is what Telnyx documents in place
+       * of signing. A stand-in for their API stands here, because
+       * api.telnyx.com is not reachable from the test environment.
+       */
+      const seen = [];
+      const real = 'v3:JEUM8o7gMEMORkRbhnI9jUdy4O5LQXs7PiSEtT4Ce59ARa9UnDGetQ';
+      const telnyxApi = http.createServer((rq, rs) => {
+        seen.push({ url: rq.url, auth: rq.headers.authorization });
+        rs.writeHead(rq.url.endsWith(encodeURIComponent(real)) ? 200 : 404,
+          { 'Content-Type': 'application/json' });
+        rs.end('{}');
+      }).listen(0, '127.0.0.1');
+      await new Promise((r) => telnyxApi.once('listening', r));
+
+      const kept = {
+        key: process.env.TELNYX_API_KEY,
+        account: process.env.TELNYX_ACCOUNT_SID,
+        url: process.env.TELNYX_TEXML_API_URL,
+      };
+      process.env.TELNYX_API_KEY = 'KEY123';
+      process.env.TELNYX_ACCOUNT_SID = '8303f7ba-6e84-408b-8dff-4de745e6bd33';
+      process.env.TELNYX_TEXML_API_URL = `http://127.0.0.1:${telnyxApi.address().port}/v2/texml`;
+
+      const texmlPost = (fields) => fetch(`${base}/api/telnyx/voice`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
+        body: new URLSearchParams(fields).toString(),
+      });
+
+      try {
+        const good = {
+          AccountSid: '8303f7ba-6e84-408b-8dff-4de745e6bd33',
+          CallSid: real,
+          CallSidLegacy: real,
+          CallStatus: 'in-progress',
+          CallerId: '+2348104942902',
+          From: '+2348104942902',
+          To: '+19457869177',
+          Direction: 'inbound',
+          CallingPartyType: 'pstn',
+        };
+
+        const res = await texmlPost(good);
+        assert.strictEqual(res.status, 200, 'an unsigned TeXML call is answered');
+        const body = await res.text();
+        assert.match(res.headers.get('content-type') || '', /text\/xml/);
+        assert.match(body, /<Gather input="dtmf" numDigits="4"/);
+        assert.match(spoken(body), /last four digits of your account number/i);
+
+        assert.strictEqual(seen.length, 1, 'the call was confirmed with Telnyx, once');
+        assert.ok(seen[0].url.includes('/Accounts/8303f7ba-6e84-408b-8dff-4de745e6bd33/Calls/'),
+          `asked about the call on the account, got ${seen[0].url}`);
+        assert.strictEqual(seen[0].auth, 'Bearer KEY123', 'with the API key');
+
+        // The next step is not another round trip: the seal carries it.
+        const next = actionOf(body);
+        const step2 = await fetch(`${base}${new URL(next).pathname}${new URL(next).search}`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
+          body: new URLSearchParams({
+            AccountSid: '8303f7ba-6e84-408b-8dff-4de745e6bd33', CallSid: real, Digits: last4,
+          }).toString(),
+        });
+        assert.strictEqual(step2.status, 200, 'the keypress is taken');
+        assert.strictEqual(seen.length, 1, 'without asking Telnyx again');
+
+        // An invented call is refused, which is the whole protection.
+        const bad = await texmlPost({ ...good, CallSid: 'v3:invented', CallSidLegacy: 'v3:invented' });
+        assert.strictEqual(bad.status, 401, 'a CallSid Telnyx does not know is refused');
+        assert.match(await bad.text(), /call_not_found/);
+
+        const wrong = await texmlPost({ ...good, AccountSid: 'somebody-else' });
+        assert.strictEqual(wrong.status, 401, 'and so is another account');
+        assert.match(await wrong.text(), /wrong_account/);
+
+        // A later step naming the wrong account is refused too, seal or no seal.
+        const wrongLater = await fetch(`${base}${new URL(next).pathname}${new URL(next).search}`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
+          body: new URLSearchParams({ AccountSid: 'somebody-else', CallSid: real, Digits: last4 }).toString(),
+        });
+        assert.strictEqual(wrongLater.status, 401, 'a continuation on another account is refused');
+      } finally {
+        process.env.TELNYX_API_KEY = kept.key || '';
+        process.env.TELNYX_ACCOUNT_SID = kept.account || '';
+        if (kept.url) process.env.TELNYX_TEXML_API_URL = kept.url;
+        else delete process.env.TELNYX_TEXML_API_URL;
+        if (!kept.key) delete process.env.TELNYX_API_KEY;
+        if (!kept.account) delete process.env.TELNYX_ACCOUNT_SID;
+        telnyxApi.close();
+      }
+    });
+
     await check('a refused call leaves a note saying why', async () => {
       /*
        * The whole point: a refused webhook is invisible from every side at
@@ -363,9 +460,9 @@ function actionOf(texml) {
       const rows = await db.activity.find({ action: 'voice.refused' });
       assert.ok(rows.length >= 1, 'an unsigned call left a note');
       const row = rows[rows.length - 1];
-      assert.strictEqual(row.meta.reason, 'missing_signature_headers',
+      assert.strictEqual(row.meta.reason, 'call_verification_not_configured',
         'and says which check turned it away');
-      assert.strictEqual(row.meta.signatureHeader, false, 'noting the header was simply absent');
+      assert.strictEqual(row.meta.signatureHeader, false, 'noting TeXML sent no signature, as it never does');
       assert.ok(row.meta.bodyBytes > 0, 'while the body did arrive, so the host is not the problem');
       assert.ok(typeof row.meta.reachedOn === 'string', 'and which host it came in on');
       // Nothing of the call itself, and nothing about the key.
@@ -453,7 +550,12 @@ function actionOf(texml) {
       const body = await res.json();
       assert.strictEqual(body.endpoint, 'rockfield-voice-webhook');
       assert.ok(body.reachedOn, 'it says which host it was reached on, which is how a redirect is spotted');
-      assert.strictEqual(typeof body.publicKeySet, 'boolean');
+      assert.strictEqual(typeof body.apiKeySet, 'boolean');
+      assert.strictEqual(typeof body.accountSidSet, 'boolean');
+      assert.match(body.callVerification, /^(on|not configured)$/,
+        'and whether the line can verify a call at all, which is what closes it');
+      assert.match(body.expects, /not signed/i,
+        'saying plainly that TeXML is unsigned, so nobody hunts a key again');
       // It must stay a status page and never an oracle.
       const text = JSON.stringify(body);
       assert.doesNotMatch(text, /[A-Za-z0-9+/]{40,}/, 'no key material, however encoded');
