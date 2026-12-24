@@ -237,7 +237,7 @@
           <table class="rf-table">
             <tbody>
               ${data.accounts.map((a) => `<tr>
-                <td><strong>${esc(a.nickname || a.name)}</strong><span class="sub rf-mono">${esc(a.accountMask)} &middot; ${esc(a.typeLabel)}</span></td>
+                <td><strong>${esc(a.nickname || a.name)}</strong><span class="sub rf-mono" data-account-number title="Account number, routing ${esc(a.routingNumber || '')}">${esc(a.accountNumber || a.accountMask)} &middot; ${esc(a.typeLabel)}</span></td>
                 <td class="num rf-amt">${money(a.balance)}<span class="sub">${money(a.availableBalance)} avail.</span></td>
                 <td class="rf-right rf-nowrap">
                   <button class="rf-btn sm" data-adjust="${esc(a.id)}" data-account-label="${esc(`${a.nickname || a.name} ${a.accountMask}`)}">Adjust</button>

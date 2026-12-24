@@ -1306,6 +1306,25 @@ async function withApp(env, fn) {
     console.log(`  ok  all ${mounts.length} nested /api areas have a Vercel entry point`);
   }
 
+  /*
+   * Staff can see a customer's account number.
+   *
+   * It used to be masked everywhere in the console, which is the one place
+   * where masking it helps nobody: a member of staff opens the record
+   * deliberately, can already see every balance and move money in and out,
+   * and the customer sees their own number in full in the app. On a call it
+   * meant staff could not read the number back or check the last four a
+   * caller had keyed into the telephone line.
+   */
+  {
+    const consoleJs = fs.readFileSync(`${ROOT}/public/js/bank/console.js`, 'utf8');
+    const row = consoleJs.slice(consoleJs.indexOf('data-account-number'));
+    assert.ok(consoleJs.includes('data-account-number'), 'the console should render the account number');
+    assert.match(row.slice(0, 200), /a\.accountNumber/,
+      'and render the number itself, not only the mask');
+    console.log('  ok  staff see a customer account number, not only its last four');
+  }
+
   console.log('\nserver suite passed');
   process.exit(0);
 })().catch((err) => {
