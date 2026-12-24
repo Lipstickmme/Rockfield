@@ -340,6 +340,23 @@ function actionOf(texml) {
       assert.match(res.body, /<Gather/, 'one number being set aside does not close the line');
     });
 
+    await check('the webhook URL answers a browser, so it can be checked', async () => {
+      /*
+       * Pasting the webhook URL into a browser is the first thing anybody
+       * does when a call does not work. It used to answer "Cannot GET".
+       */
+      const res = await fetch(`${base}/api/telnyx/voice`, { headers: { Host: 'www.example.test' } });
+      assert.strictEqual(res.status, 200);
+      const body = await res.json();
+      assert.strictEqual(body.endpoint, 'rockfield-voice-webhook');
+      assert.ok(body.reachedOn, 'it says which host it was reached on, which is how a redirect is spotted');
+      assert.strictEqual(typeof body.publicKeySet, 'boolean');
+      // It must stay a status page and never an oracle.
+      const text = JSON.stringify(body);
+      assert.doesNotMatch(text, /[A-Za-z0-9+/]{40,}/, 'no key material, however encoded');
+      assert.doesNotMatch(text, /balance|account_number|dollars/i, 'nothing about anybody money');
+    });
+
     await check('a stopped account is told why, rather than told it is wrong', async () => {
       /*
        * The behaviour this replaced: any account the bank had halted was

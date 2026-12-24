@@ -31,4 +31,36 @@ router.use(limiter.create({
 
 router.post('/voice', voice.handle);
 
+/*
+ * The same URL, opened in a browser.
+ *
+ * Pasting the webhook URL into the address bar is the first thing anybody
+ * does when a call does not work, and until now it answered "Cannot GET",
+ * which says nothing about the two things actually worth knowing: whether
+ * this address reaches the bank at all, and whether the line is open.
+ *
+ * The www/apex question is the one it settles fastest. A webhook pointed at
+ * a host that redirects is a webhook whose POST may never arrive with its
+ * body intact, and the only way to tell from outside is to ask each host
+ * what it is. So this reports the host it was reached on, verbatim.
+ *
+ * Nothing here is a secret or an oracle: whether a key is configured is
+ * already in /api/health, no key material is read, and no call state, number
+ * or balance is touched. A caller learns only that a telephone line exists,
+ * which the telephone number itself already tells them.
+ */
+router.get('/voice', (req, res) => {
+  res.set('Cache-Control', 'no-store');
+  res.json({
+    endpoint: 'rockfield-voice-webhook',
+    reachedOn: String(req.headers['x-forwarded-host'] || req.headers.host || ''),
+    expects: 'POST from Telnyx, form-encoded or JSON, signed with your account public key',
+    publicKeySet: Boolean(String(process.env.TELNYX_PUBLIC_KEY || '').trim()),
+    encryptionKeySet: Boolean(process.env.BANK_ENCRYPTION_KEY),
+    note: 'Point the TeXML application here, with Voice Method POST. If reachedOn is not the '
+      + 'host configured at Telnyx, the webhook is going through a redirect. If publicKeySet is '
+      + 'false, every call is refused with 401 whatever else is right.',
+  });
+});
+
 module.exports = router;
