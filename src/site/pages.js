@@ -267,8 +267,11 @@ const homeContent = `
           <span class="rf-eyebrow">Talk to us</span>
           <h2>A person who answers, not a menu.</h2>
           <dl class="rf-dl" style="max-width:460px">
+            <dt data-site-row="phone" hidden>Telephone</dt><dd data-site-row="phone" hidden><a data-site="phone"></a></dd>
             <dt>Email</dt><dd><a href="mailto:${site.email}" data-site="email">${site.email}</a></dd>
             <dt data-site-row="hours" hidden>Hours</dt><dd data-site-row="hours" data-site="hours" hidden></dd>
+            <dt data-site-row="internationalPhone" hidden>From abroad</dt><dd data-site-row="internationalPhone" hidden><a data-site="internationalPhone"></a></dd>
+            <dt data-site-row="fraudPhone" hidden>Report fraud</dt><dd data-site-row="fraudPhone" hidden><a data-site="fraudPhone"></a></dd>
             <dt data-site-row="address" hidden>Post</dt><dd data-site-row="address" data-site="address" hidden></dd>
           </dl>
           <div class="rf-notice warn" style="margin-top:22px">
@@ -466,6 +469,15 @@ const securityCentreContent = `
 
       <h2 style="margin-top:48px">If something is wrong, tell us first.</h2>
       <div class="rf-grid cols-3">
+        <!--
+          The telephone number first, and only once somebody has set one.
+          This is the page a customer reaches when they think money is going
+          out of their account, and on that page a number to ring outranks
+          every other way of reaching us. It stays out of the page entirely
+          while it is unset, rather than printing a label with nothing beside
+          it - an empty fraud line is worse than none.
+        -->
+        <div class="rf-card rf-stat" data-site-row="fraudPhone" hidden><div class="k">Report fraud, day or night</div><div class="v" style="font-size:20px"><a data-site="fraudPhone"></a></div><div class="d">If money is moving, ring us before anything else</div></div>
         <div class="rf-card rf-stat"><div class="k">Freeze a card, any hour</div><div class="v" style="font-size:20px">In online banking</div><div class="d">Cards, then Freeze: it declines at once</div></div>
         <div class="rf-card rf-stat"><div class="k">Secure message</div><div class="v" style="font-size:16px"><a href="mailto:${site.email}" data-site="email">${site.email}</a></div><div class="d">Or Messages, inside online banking</div></div>
         <div class="rf-card rf-stat"><div class="k">Report a phishing email</div><div class="v" style="font-size:16px">${BANK.securityEmail}</div><div class="d">Forward it; do not click anything in it</div></div>
@@ -609,8 +621,11 @@ const contactContent = `
       <div class="rf-grid side" style="gap:44px;align-items:start">
         <div>
           <dl class="rf-dl" style="max-width:480px">
+            <dt data-site-row="phone" hidden>Telephone</dt><dd data-site-row="phone" hidden><a data-site="phone"></a></dd>
             <dt>Email</dt><dd><a href="mailto:${site.email}" data-site="email">${site.email}</a></dd>
             <dt data-site-row="hours" hidden>Hours</dt><dd data-site-row="hours" data-site="hours" hidden></dd>
+            <dt data-site-row="internationalPhone" hidden>From abroad</dt><dd data-site-row="internationalPhone" hidden><a data-site="internationalPhone"></a></dd>
+            <dt data-site-row="fraudPhone" hidden>Report fraud</dt><dd data-site-row="fraudPhone" hidden><a data-site="fraudPhone"></a></dd>
             <dt data-site-row="address" hidden>Post</dt><dd data-site-row="address" data-site="address" hidden></dd>
           </dl>
 

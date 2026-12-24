@@ -1202,6 +1202,32 @@ async function withApp(env, fn) {
     console.log('  ok  /admin shows a staff sign-in card instead of sending anyone to /signin');
   }
 
+  /*
+   * Every public detail an operator can set must have somewhere to appear.
+   *
+   * The failure this guards is silent in both directions: the console offers
+   * a field, the API serves it faithfully, and no page has an element to put
+   * it in - so an operator types a telephone number, saves, is told it is
+   * saved, and finds the site unchanged with nothing anywhere explaining
+   * why. That is how the fraud line and the international number shipped:
+   * both settable, both served by /api/site, both displayed nowhere.
+   *
+   * Pairing the served fields against the built pages catches the next one
+   * the moment it is added rather than whenever somebody happens to notice.
+   */
+  {
+    const { FIELDS } = require(`${ROOT}/src/utils/siteSettings`);
+    const pages = fs.readdirSync(`${ROOT}/public`).filter((f) => f.endsWith('.html'));
+    const html = pages.map((f) => fs.readFileSync(`${ROOT}/public/${f}`, 'utf8')).join('\n');
+    const homeless = FIELDS.filter((key) => !html.includes(`data-site="${key}"`));
+    assert.deepStrictEqual(
+      homeless, [],
+      'every field /api/site serves needs a [data-site] element on some built page, '
+      + 'or setting it in the console does nothing a customer can see'
+    );
+    console.log(`  ok  all ${FIELDS.length} public contact fields have somewhere to appear`);
+  }
+
   console.log('\nserver suite passed');
   process.exit(0);
 })().catch((err) => {
