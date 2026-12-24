@@ -1274,6 +1274,38 @@ async function withApp(env, fn) {
     console.log(`  ok  all ${[...new Set(named)].length - elsewhere.size} Settings boxes are actually submitted`);
   }
 
+  /*
+   * Every mounted API area must be addressable on Vercel.
+   *
+   * Vercel resolves api/[...path].js for one segment under /api but not for
+   * deeper paths: those are answered by the edge router with a 404 before
+   * Express is reached. Each nested area therefore needs its own entry point
+   * re-exporting the same app, as api/inbound/resend.js explains.
+   *
+   * This is asserted because the telephone line was mounted at /api/telnyx
+   * with no such file, so every call Telnyx made was answered 404 by the
+   * platform and the caller heard "an application error has occurred". The
+   * code behind it was never reached, which made the fault look like
+   * anything but what it was - a signature, a key, a host, a body - and cost
+   * days of looking at code that production never ran.
+   */
+  {
+    const appSource = fs.readFileSync(`${ROOT}/src/api-app.js`, 'utf8');
+    const mounts = [...appSource.matchAll(/app\.use\(\s*'\/api\/([a-z0-9-]+)'/gi)].map((m) => m[1]);
+    assert.ok(mounts.length, 'the mounts should be readable from the app');
+
+    const missing = mounts.filter((area) => {
+      const dir = `${ROOT}/api/${area}`;
+      if (!fs.existsSync(dir)) return true;
+      return !fs.readdirSync(dir).some((f) => f.endsWith('.js'));
+    });
+    assert.deepStrictEqual(
+      missing, [],
+      `these /api areas have no Vercel entry point, so the edge router 404s them before Express: ${missing.join(', ')}`
+    );
+    console.log(`  ok  all ${mounts.length} nested /api areas have a Vercel entry point`);
+  }
+
   console.log('\nserver suite passed');
   process.exit(0);
 })().catch((err) => {
