@@ -310,6 +310,39 @@ exports.health = async (req, res) => {
   if (!process.env.BANK_ENCRYPTION_KEY) {
     warnings.push('BANK_ENCRYPTION_KEY is not set, so Social Security and card numbers are encrypted with a development key. Set a 32-byte key before anyone real uses this.');
   }
+  /*
+   * A seed-time variable set long after the seed.
+   *
+   * BANK_SUPPORT_PHONE is read once, in seed.js, when the bank is first
+   * built. Set it on a bank that already exists and it does nothing at all:
+   * no error, no log, no change to the site. The operator puts the number in
+   * the dashboard, redeploys, reloads the public pages and finds the old
+   * number - or none - with nothing anywhere connecting the two.
+   *
+   * It is deliberately not applied on boot. A variable that overwrote the
+   * console's number every cold start would quietly undo a number somebody
+   * typed at the console, which is the same trap from the other side. The
+   * console wins; this just says so instead of staying quiet about it.
+   */
+  const envPhone = String(process.env.BANK_SUPPORT_PHONE || '').trim();
+  if (envPhone) {
+    let published = '';
+    try {
+      published = String((await require('../bank/settings').get()).supportPhone || '').trim();
+    } catch (err) {
+      published = '';
+    }
+    if (published !== envPhone) {
+      warnings.push(
+        `BANK_SUPPORT_PHONE is set to ${envPhone}, but the bank publishes `
+        + `${published ? published : 'no telephone number'}. That variable is read only when the bank is first seeded, `
+        + 'so on a bank that already exists it does nothing and changing it changes nothing. '
+        + 'Set the number at the staff console under Settings, as Telephone - it takes effect on the next page load, '
+        + 'with no redeploy.'
+      );
+    }
+  }
+
   const resetRequested = /^(1|true|yes|on)$/i.test(String(process.env.BANK_ADMIN_RESET || ''));
   const admins = await administrators();
   if (adminEmail && admins && admins.length && !admins.some((a) => a.matchesEnv)) {

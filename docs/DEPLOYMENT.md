@@ -496,11 +496,20 @@ https://<your-domain>/api/telnyx/voice
    anything posted at it is a balance oracle anybody can sit and grind, and the
    signature is what makes "a call" mean a call Telnyx actually received.
 
-5. Publish the number. Either set `BANK_SUPPORT_PHONE` in the environment, or
-   open the staff console at `/admin`, go to **Settings**, and fill in
-   **Telephone** under *How to reach us*. It then appears in the site footer,
-   on the support page, and in the sentences alert emails are built from.
-   Leave it blank and the bank publishes no number, which is how it ran before.
+5. Publish the number **at the staff console**: `/admin`, then **Settings**,
+   then **Telephone** under *How to reach us*. It appears in the site footer,
+   in the contact block on the home and support pages, and in the sentences
+   alert emails are built from - on the next page load, with no redeploy.
+   Leave it blank and the bank publishes no number, which is how it ran
+   before.
+
+   `BANK_SUPPORT_PHONE` is **not** a second way to do this. It is read once,
+   when the bank is first seeded, and never again. Setting it on a bank that
+   already exists does nothing whatsoever: no error, no log entry, no change
+   to the site. It is useful only for a brand-new deployment that wants a
+   number from its first boot, and for naming the number texts are sent from.
+   The probe at `/api/health?probe=1` warns when it is set to something the
+   bank is not publishing.
 
 6. Ring it. You should hear the bank name, then a request for the last four
    digits of an account number.
