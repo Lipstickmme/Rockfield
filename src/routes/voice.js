@@ -19,10 +19,76 @@ const voice = require('../controllers/voiceController');
 
 const router = express.Router();
 
-const keepRaw = (req, res, buf) => { req.rawBody = buf; };
+/*
+ * Take the bytes before anything else can.
+ *
+ * express.urlencoded's `verify` only fires when Express is the thing reading
+ * the stream. A serverless platform that parses the body itself before the
+ * application is invoked leaves req.body populated and the stream spent, so
+ * `verify` never runs, rawBody is never set, and the signature is then
+ * checked against an empty buffer - which fails as signature_mismatch, the
+ * one reason that reads like a wrong key. A correct key would be torn out
+ * and replaced on the strength of it.
+ *
+ * So the bytes are read here, first, and the parsers below are given what
+ * was read rather than the stream. Where the platform has already taken
+ * them, that is recorded as what it is rather than left to look like a bad
+ * signature.
+ */
+router.use((req, res, next) => {
+  if (Buffer.isBuffer(req.rawBody) && req.rawBody.length) return next();
+  if (!req.readable) {
+    // Spent before we got here. Whether anything was in it is the useful
+    // part: a populated req.body means the platform parsed and consumed it.
+    req.rawBodyMissing = req.body && Object.keys(req.body).length ? 'consumed_by_platform' : 'empty_request';
+    return next();
+  }
+  const chunks = [];
+  let total = 0;
+  req.on('data', (chunk) => {
+    total += chunk.length;
+    if (total <= 64 * 1024) chunks.push(chunk);
+  });
+  req.on('end', () => {
+    req.rawBody = Buffer.concat(chunks);
+    if (!req.rawBody.length) {
+      req.rawBodyMissing = req.body && Object.keys(req.body).length ? 'consumed_by_platform' : 'empty_request';
+    }
+    next();
+  });
+  req.on('error', next);
+});
 
-router.use(express.urlencoded({ extended: false, limit: '64kb', verify: keepRaw }));
-router.use(express.json({ limit: '64kb', verify: keepRaw }));
+/*
+ * The body, from those same bytes.
+ *
+ * express.urlencoded and express.json read the stream, and the stream has
+ * been read, so they would find an empty body and the line would take no
+ * digits at all. Parsing here keeps the bytes the signature is over and the
+ * values the call is driven by as two views of one thing, which is the
+ * property that matters: a body that verifies but parses differently is
+ * exactly the hole signing is meant to close.
+ */
+router.use((req, res, next) => {
+  const raw = Buffer.isBuffer(req.rawBody) ? req.rawBody : Buffer.alloc(0);
+  if (!raw.length) {
+    if (!req.body) req.body = {};
+    return next();
+  }
+  const type = String(req.headers['content-type'] || '').toLowerCase();
+  try {
+    if (type.includes('application/json')) {
+      req.body = JSON.parse(raw.toString('utf8'));
+    } else {
+      req.body = Object.fromEntries(new URLSearchParams(raw.toString('utf8')));
+    }
+  } catch (err) {
+    // Unparseable is not fatal here: the signature check runs next and is
+    // the thing entitled to refuse the request.
+    req.body = {};
+  }
+  return next();
+});
 router.use(limiter.create({
   windowMs: 60_000,
   max: Number(process.env.TELNYX_VOICE_RATE_LIMIT) || 120,

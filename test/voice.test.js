@@ -340,6 +340,32 @@ function actionOf(texml) {
       assert.match(res.body, /<Gather/, 'one number being set aside does not close the line');
     });
 
+    await check('a body eaten before we see it is named, not blamed on the key', async () => {
+      /*
+       * The production-only failure. A platform that parses the body itself
+       * leaves the stream spent, so there are no bytes to check the
+       * signature against - and verify() compares against an empty buffer
+       * and says signature_mismatch, which reads as "wrong key". Acting on
+       * that means tearing out a key that was right.
+       */
+      const { handle } = require(path.join(ROOT, 'src/controllers/voiceController'));
+      const req = {
+        headers: { 'telnyx-signature-ed25519': 'x', 'telnyx-timestamp': String(Math.floor(Date.now() / 1000)) },
+        query: {}, body: { CallSid: 'c-pp', From: '+15550001111' },
+        rawBody: Buffer.alloc(0), rawBodyMissing: 'consumed_by_platform',
+      };
+      let status = 0; let payload = null;
+      await handle(req, {
+        status(code) { status = code; return this; },
+        json(obj) { payload = obj; return this; },
+        set() { return this; }, type() { return this; }, send() { return this; },
+      });
+      assert.strictEqual(status, 401, 'it still fails closed');
+      assert.strictEqual(payload.reason, 'raw_body_unavailable', 'and says which failure it was');
+      assert.match(payload.message, /hosting problem, not a key problem/i,
+        'so a correct key is not torn out on the strength of it');
+    });
+
     await check('the webhook URL answers a browser, so it can be checked', async () => {
       /*
        * Pasting the webhook URL into a browser is the first thing anybody

@@ -405,6 +405,18 @@ function callFrom(req) {
  */
 function checkSignature(req) {
   const key = process.env.TELNYX_PUBLIC_KEY || '';
+  /*
+   * Say which it was.
+   *
+   * With no bytes to check, verify() compares the signature against an empty
+   * buffer and reports signature_mismatch - the one reason that reads as "the
+   * key is wrong". Acting on that means replacing a key that was right all
+   * along and still not having a working line. If the body never arrived,
+   * that is the finding, and the signature is beside the point.
+   */
+  if (req.rawBodyMissing === 'consumed_by_platform') {
+    return { ok: false, reason: 'raw_body_unavailable' };
+  }
   const result = telnyx.verify(key, req.headers, req.rawBody);
   if (result.ok) return { ok: true };
   const unsigned = /^(1|true|yes|on)$/i.test(String(process.env.TELNYX_VOICE_ALLOW_UNSIGNED || ''));
@@ -430,7 +442,12 @@ async function handle(req, res) {
       return res.status(401).json({
         error: 'invalid_signature',
         reason: signature.reason,
-        message: 'Telnyx webhook signature could not be verified. Set TELNYX_PUBLIC_KEY to the account-level public key from Telnyx, under Account Settings then Keys & Credentials.',
+        message: signature.reason === 'raw_body_unavailable'
+          ? 'The request body was parsed and consumed before this application saw it, so there were no bytes left to '
+            + 'check the signature against. This is a hosting problem, not a key problem: TELNYX_PUBLIC_KEY may well be '
+            + 'correct. Nothing is wrong with the Telnyx application either.'
+          : 'Telnyx webhook signature could not be verified. Set TELNYX_PUBLIC_KEY to the account-level public key from '
+            + 'Telnyx, under Account Settings then Keys & Credentials.',
       });
     }
 
