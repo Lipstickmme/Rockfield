@@ -146,17 +146,35 @@ function actionOf(texml) {
     const birthday = '0817';
     const wrongBirthday = '0101';
 
-    await check('an unsigned request is refused, and reaches no account', async () => {
+    await check('an unverified call is told the line is unavailable, and reaches no account', async () => {
+      /*
+       * There is somebody on the telephone, so the bank says something. A 401
+       * makes Telnyx play its own "an application error has occurred", which
+       * sounds like the bank is broken and names nothing anybody can act on.
+       * Refusing the request and answering the call are different things: no
+       * balance goes anywhere either way.
+       */
       const res = await call(base, '/api/telnyx/voice', { CallSid: 'c-unsigned', Direction: 'inbound' }, { signed: false });
+      assert.strictEqual(res.status, 200, res.body);
+      assert.match(spoken(res.body), /not available right now/i, 'the caller hears the bank, not the carrier');
+      assert.match(res.body, /<Hangup\/>/);
+      assert.doesNotMatch(spoken(res.body), /balance|dollars|account number/i, 'and is told nothing about anybody');
+    });
+
+    await check('a request with no call on it still answers in plain words', async () => {
+      // Not a call: a scanner, or somebody pasting the URL. Nothing is
+      // listening, so the reason belongs in the response where it can be read.
+      const res = await call(base, '/api/telnyx/voice', { Direction: 'inbound' }, { signed: false });
       assert.strictEqual(res.status, 401, res.body);
       assert.match(res.body, /unverified_request/);
-      assert.doesNotMatch(res.body, /<Response>/, 'nothing is said to a caller who is not one');
+      assert.doesNotMatch(res.body, /<Response>/, 'nothing is spoken to something that cannot hear');
     });
 
     await check('a signature from outside the time window is refused', async () => {
       const res = await call(base, '/api/telnyx/voice', { CallSid: 'c-old', Direction: 'inbound' }, { skewSeconds: -3600 });
-      assert.strictEqual(res.status, 401, res.body);
-      assert.match(res.body, /timestamp_out_of_tolerance/);
+      assert.strictEqual(res.status, 200, res.body);
+      assert.match(spoken(res.body), /not available right now/i);
+      assert.match(res.body, /<Hangup\/>/, 'a replayed signature gets no further than any other refusal');
     });
 
     await check('an outbound call is not answered', async () => {
@@ -422,12 +440,13 @@ function actionOf(texml) {
 
         // An invented call is refused, which is the whole protection.
         const bad = await texmlPost({ ...good, CallSid: 'v3:invented', CallSidLegacy: 'v3:invented' });
-        assert.strictEqual(bad.status, 401, 'a CallSid Telnyx does not know is refused');
-        assert.match(await bad.text(), /call_not_found/);
+        assert.strictEqual(bad.status, 200, 'a CallSid Telnyx does not know is answered, not errored');
+        assert.match(spoken(await bad.text()), /not available right now/i,
+          'and told nothing, because it was never a call');
 
         const wrong = await texmlPost({ ...good, AccountSid: 'somebody-else' });
-        assert.strictEqual(wrong.status, 401, 'and so is another account');
-        assert.match(await wrong.text(), /wrong_account/);
+        assert.strictEqual(wrong.status, 200, 'and so is another account');
+        assert.match(spoken(await wrong.text()), /not available right now/i);
 
         // A later step naming the wrong account is refused too, seal or no seal.
         const wrongLater = await fetch(`${base}${new URL(next).pathname}${new URL(next).search}`, {
@@ -435,7 +454,9 @@ function actionOf(texml) {
           headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
           body: new URLSearchParams({ AccountSid: 'somebody-else', CallSid: real, Digits: last4 }).toString(),
         });
-        assert.strictEqual(wrongLater.status, 401, 'a continuation on another account is refused');
+        assert.strictEqual(wrongLater.status, 200, 'a continuation on another account is answered');
+        assert.match(spoken(await wrongLater.text()), /not available right now/i,
+          'and gets no further than the first step would have');
       } finally {
         process.env.TELNYX_API_KEY = kept.key || '';
         process.env.TELNYX_ACCOUNT_SID = kept.account || '';
@@ -459,7 +480,10 @@ function actionOf(texml) {
        */
       const rows = await db.activity.find({ action: 'voice.refused' });
       assert.ok(rows.length >= 1, 'an unsigned call left a note');
-      const row = rows[rows.length - 1];
+      // By reason, not by position: rows are kept per reason now, so the
+      // most recent one is whichever check last turned somebody away.
+      const row = rows.filter((r) => r.meta && r.meta.reason === 'call_verification_not_configured').pop();
+      assert.ok(row, 'including the call that found the line unconfigured');
       assert.strictEqual(row.meta.reason, 'call_verification_not_configured',
         'and says which check turned it away');
       assert.strictEqual(row.meta.signatureHeader, false, 'noting TeXML sent no signature, as it never does');
@@ -476,6 +500,7 @@ function actionOf(texml) {
        * takes, so testing it by elapsed time would pass or fail on timing.
        */
       const start = (await db.activity.find({ action: 'voice.refused' })).length;
+      // Same reason twice: the second writes nothing.
       for (const id of ['c-ref2', 'c-ref3']) {
         await fetch(`${base}/api/telnyx/voice`, {
           method: 'POST',
@@ -528,16 +553,22 @@ function actionOf(texml) {
         query: {}, body: { CallSid: 'c-pp', From: '+15550001111' },
         rawBody: Buffer.alloc(0), rawBodyMissing: 'consumed_by_platform',
       };
-      let status = 0; let payload = null;
+      let status = 0; let payload = null; let spokenXml = '';
       await handle(req, {
         status(code) { status = code; return this; },
         json(obj) { payload = obj; return this; },
-        set() { return this; }, type() { return this; }, send() { return this; },
+        set() { return this; }, type() { return this; },
+        send(xml) { spokenXml = String(xml); return this; },
       });
-      assert.strictEqual(status, 401, 'it still fails closed');
-      assert.strictEqual(payload.reason, 'raw_body_unavailable', 'and says which failure it was');
-      assert.match(payload.message, /hosting problem, not a key problem/i,
-        'so a correct key is not torn out on the strength of it');
+      // There is a CallSid on it, so somebody is on the telephone and hears
+      // the bank. The finding itself goes where a finding belongs.
+      assert.strictEqual(status, 200, 'the caller is answered');
+      assert.strictEqual(payload, null, 'nothing is returned as JSON to a telephone');
+      assert.match(spoken(spokenXml), /not available right now/i);
+
+      const rows = await db.activity.find({ action: 'voice.refused' });
+      const named = rows.some((r) => r.meta && r.meta.reason === 'raw_body_unavailable');
+      assert.ok(named, 'and the log names the spent body, rather than blaming the key');
     });
 
     await check('the webhook URL answers a browser, so it can be checked', async () => {

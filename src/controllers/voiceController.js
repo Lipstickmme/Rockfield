@@ -443,17 +443,22 @@ function callFrom(req) {
  * instance that wrote it, and it is where the successful calls are recorded
  * too - so a line that is refusing everything looks like what it is.
  *
- * Throttled to one a minute per instance. The endpoint is reachable by
- * anybody, and a diagnostic that lets a stranger write unbounded rows is a
- * way to bury the log rather than read it. What is written is the shape of
- * the request, never its contents: no body, no key material, nothing of
- * what was keyed in.
+ * Throttled to one a minute per reason, per instance. The endpoint is
+ * reachable by anybody, and a diagnostic that lets a stranger write
+ * unbounded rows is a way to bury the log rather than read it. Per reason
+ * rather than overall, because one bucket means a scanner tripping some
+ * other check can swallow the row for the operator's own test call, which
+ * is exactly the row they rang to produce. The reasons are a short fixed
+ * list, so this stays bounded.
+ *
+ * What is written is the shape of the request, never its contents: no body,
+ * no key material, nothing of what was keyed in.
  */
-let lastRefusalAt = 0;
+const lastRefusalAt = new Map();
 async function recordRefusal(req, reason) {
   const now = Date.now();
-  if (now - lastRefusalAt < 60_000) return;
-  lastRefusalAt = now;
+  if (now - (lastRefusalAt.get(reason) || 0) < 60_000) return;
+  lastRefusalAt.set(reason, now);
   const has = (name) => Boolean(req.headers && req.headers[name]);
   await audit.log({
     action: 'voice.refused',
@@ -584,8 +589,23 @@ async function handle(req, res) {
     if (!signature.ok) {
       console.warn('[rockfield] voice webhook rejected:', signature.reason);
       await recordRefusal(req, signature.reason);
-      // Not TeXML: nothing is on the telephone to hear it, and a provider's
-      // delivery log is where this is actually read.
+      /*
+       * Somebody is on the telephone. Say something.
+       *
+       * A 401 here makes Telnyx play its own "an application error has
+       * occurred", which tells the caller nothing, sounds like the bank is
+       * broken, and names nothing an operator can act on. Refusing the
+       * request and answering the call are different things: the balance
+       * still goes nowhere, and the person hears the bank apologise rather
+       * than a provider's error. The reason is on the activity log, which is
+       * where it belongs.
+       *
+       * A request with no CallSid is not a call - a scanner, or somebody
+       * checking the URL - and still gets the plain 401 with the reason in
+       * it, because nothing is listening and a delivery log is the point.
+       */
+      const onTheLine = Boolean(req.body && (req.body.CallSid || req.body.CallSidLegacy));
+      if (onTheLine) return hangUp(res, say_('unavailable'));
       return res.status(401).json({
         error: 'unverified_request',
         reason: signature.reason,
