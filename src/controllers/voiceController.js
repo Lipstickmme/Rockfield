@@ -430,7 +430,7 @@ async function handle(req, res) {
       return res.status(401).json({
         error: 'invalid_signature',
         reason: signature.reason,
-        message: 'Telnyx webhook signature could not be verified. Set TELNYX_PUBLIC_KEY to the key on the application page.',
+        message: 'Telnyx webhook signature could not be verified. Set TELNYX_PUBLIC_KEY to the account-level public key from Telnyx, under Account Settings then Keys & Credentials.',
       });
     }
 

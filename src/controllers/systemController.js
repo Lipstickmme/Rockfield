@@ -324,6 +324,33 @@ exports.health = async (req, res) => {
    * typed at the console, which is the same trap from the other side. The
    * console wins; this just says so instead of staying quiet about it.
    */
+  /*
+   * Whether the telephone line can answer at all.
+   *
+   * Without TELNYX_PUBLIC_KEY the webhook refuses every request with 401 and
+   * the caller hears nothing useful - which is right, because an endpoint
+   * that answers anything posted at it is a balance oracle anybody can sit
+   * and grind. The trouble is that from the outside a closed line and a
+   * misconfigured number look identical, and nothing here reported either.
+   * Somebody rings, it does not work, and there is no way to tell whether
+   * the fault is the key, the number, or the application.
+   */
+  const voiceKey = String(process.env.TELNYX_PUBLIC_KEY || '').trim();
+  const voiceUnsigned = /^(1|true|yes|on)$/i.test(String(process.env.TELNYX_VOICE_ALLOW_UNSIGNED || ''));
+  if (!voiceKey) {
+    warnings.push(
+      'TELNYX_PUBLIC_KEY is not set, so the telephone line is closed: every call is refused with '
+      + '401 invalid_signature before it reaches the bank, whatever number it comes from. The key is on your '
+      + 'Telnyx account, under Account Settings then Keys & Credentials - it is the account-level public key, '
+      + 'not something on the TeXML application page. Until it is set, no call can work.'
+    );
+  } else if (voiceUnsigned) {
+    warnings.push(
+      'TELNYX_VOICE_ALLOW_UNSIGNED is set. It is ignored anywhere that looks deployed, so it is doing nothing '
+      + 'here, but it exists only to exercise the line from a laptop and should not be in a deployment at all.'
+    );
+  }
+
   const envPhone = String(process.env.BANK_SUPPORT_PHONE || '').trim();
   if (envPhone) {
     let published = '';
@@ -675,6 +702,15 @@ exports.health = async (req, res) => {
       // before the completion marker existed. Read again after a ?seed run, so
       // the answer describes the bank as it is now rather than as it was when
       // this request started.
+      // Environment, not stored settings: whether the telephone line can
+      // answer. A closed line and a misconfigured number look the same from
+      // the outside, so the first is worth stating plainly.
+      voice: {
+        publicKeySet: Boolean(voiceKey),
+        allowUnsigned: voiceUnsigned,
+        webhookPath: '/api/telnyx/voice',
+        encryptionKeySet: Boolean(process.env.BANK_ENCRYPTION_KEY),
+      },
       seedState: seedRun && seedRun.ran ? (await seed.seedState()).state : state.state,
       // What this particular server process has seen. On a serverless host
       // each request may land on a different instance, so `attempted: false`
