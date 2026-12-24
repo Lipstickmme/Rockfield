@@ -173,8 +173,18 @@ function actionOf(texml) {
       assert.match(res.body, /<Gather input="dtmf" numDigits="4"/);
       assert.match(res.body, /last four digits of your account number/i);
       assert.match(res.body, /Rockfield/, 'the bank names itself, from settings');
-      assert.ok(actionOf(res.body).startsWith('https://bank.test/api/telnyx/voice'),
-        'the next step is on the configured base URL, not a hard-coded host');
+      /*
+       * The next step goes back to the host the call arrived on, which is
+       * not the configured base URL - PUBLIC_BASE_URL is https://bank.test
+       * in this suite and the request came in on the loopback address. A
+       * webhook's callback belongs on whatever host the provider reached,
+       * because that is the one demonstrably working.
+       */
+      const action = actionOf(res.body);
+      assert.ok(action.startsWith(`${base}/api/telnyx/voice`),
+        `the next step follows the host the call arrived on, got ${action}`);
+      assert.ok(!action.startsWith('https://bank.test'),
+        'and not the configured base URL, which may be a different host entirely');
       accountStep = actionOf(res.body);
     });
 
@@ -338,6 +348,33 @@ function actionOf(texml) {
     await check('a caller who has not been guessing is unaffected', async () => {
       const res = await call(base, '/api/telnyx/voice', { CallSid: 'c-3b', From: '+16145550303', Direction: 'inbound' });
       assert.match(res.body, /<Gather/, 'one number being set aside does not close the line');
+    });
+
+    await check('the callback follows the host Telnyx used, www or apex', async () => {
+      /*
+       * The case this exists for: the TeXML application posts to www, the
+       * configured base URL is the apex. The greeting plays, the caller
+       * presses a key, and the next POST goes to a host the provider was
+       * never pointed at. Nothing in the call says so.
+       */
+      for (const host of ['www.rockfieldglobalfinance.com', 'rockfieldglobalfinance.com']) {
+        const body = new URLSearchParams({ CallSid: `c-host-${host}`, From: '+16145550101' }).toString();
+        const timestamp = Math.floor(Date.now() / 1000);
+        const res = await fetch(`${base}/api/telnyx/voice`, {
+          method: 'POST',
+          headers: {
+            'Content-Type': 'application/x-www-form-urlencoded',
+            'X-Forwarded-Host': host,
+            'X-Forwarded-Proto': 'https',
+            'telnyx-timestamp': String(timestamp),
+            'telnyx-signature-ed25519': sign(privateKey, timestamp, body),
+          },
+          body,
+        });
+        const action = actionOf(await res.text());
+        assert.ok(action.startsWith(`https://${host}/api/telnyx/voice`),
+          `a call reaching ${host} must come back to ${host}, got ${action}`);
+      }
     });
 
     await check('a body eaten before we see it is named, not blamed on the key', async () => {

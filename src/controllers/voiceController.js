@@ -127,16 +127,41 @@ function texml(res, verbs) {
 
 const hangUp = (res, message) => texml(res, `${message ? say(message) : ''}<Hangup/>`);
 
-/** The URL Telnyx should post the next keypress to, carrying the sealed call. */
-function nextUrl(step, state) {
-  const url = new URL('/api/telnyx/voice', config.baseUrl());
+/**
+ * The URL Telnyx should post the next keypress to, carrying the sealed call.
+ *
+ * Built from the host this very request arrived on, not from configuration.
+ * A webhook's callback belongs on whatever host the provider actually
+ * reached, and deriving it from PUBLIC_BASE_URL invites a mismatch nobody
+ * can see: the application posts to www, the configured base is the apex,
+ * and the greeting plays before the call dies silently at the first
+ * keypress. Where VERCEL_URL is the fallback it is worse, because that is
+ * the per-deployment hostname rather than the bank's own.
+ *
+ * Trusting the request's host is safe precisely here: handle() verifies the
+ * Telnyx signature before anything reaches this function, so a forged Host
+ * header would need a valid signature from Telnyx to arrive at all, and a
+ * caller who forged one would only be redirecting their own call's next step
+ * to a host they already control. Configuration remains the fallback for
+ * anything that arrives without a usable host.
+ */
+function originOf(req) {
+  const host = String((req && (req.headers['x-forwarded-host'] || req.headers.host)) || '').trim();
+  if (!host || /[^A-Za-z0-9.:-]/.test(host)) return config.baseUrl();
+  const proto = String((req && req.headers['x-forwarded-proto']) || '').split(',')[0].trim()
+    || (host.startsWith('localhost') || host.startsWith('127.0.0.1') ? 'http' : 'https');
+  return `${proto}://${host}`;
+}
+
+function nextUrl(req, step, state) {
+  const url = new URL('/api/telnyx/voice', originOf(req));
   url.searchParams.set('step', step);
   url.searchParams.set('state', voice.seal(state, process.env.BANK_ENCRYPTION_KEY));
   return url.toString();
 }
 
-function gather({ say_, step, state, digits, prompt }) {
-  const action = xmlEscape(nextUrl(step, state));
+function gather({ req, say_, step, state, digits, prompt }) {
+  const action = xmlEscape(nextUrl(req, step, state));
   return `<Gather input="dtmf" numDigits="${digits}" timeout="10" finishOnKey="#" action="${action}" method="POST">`
     + `${say(prompt)}</Gather>`
     + `${say(say_('silence'))}<Hangup/>`;
@@ -220,8 +245,9 @@ async function bankName() {
   }
 }
 
-function askForAccount(res, say_, call, attempts, intro = '') {
+function askForAccount(req, res, say_, call, attempts, intro = '') {
   texml(res, gather({
+    req,
     say_,
     step: 'account',
     state: { callId: call.id, from: call.from, attempts, phase: 'account' },
@@ -230,8 +256,9 @@ function askForAccount(res, say_, call, attempts, intro = '') {
   }));
 }
 
-function askForBirthday(res, say_, state) {
+function askForBirthday(req, res, say_, state) {
   texml(res, gather({
+    req,
     say_,
     step: 'birthday',
     state: { ...state, phase: 'birthday' },
@@ -249,11 +276,11 @@ function askForBirthday(res, say_, state) {
  * The caller is told only that it did not match - never which half was wrong,
  * which would turn the line into a way of testing account numbers on their own.
  */
-function wrongAnswer(res, say_, state, call) {
+function wrongAnswer(req, res, say_, state, call) {
   noteFailure(call.from || ANONYMOUS, guessKey(state));
   const attempts = Number(state.attempts || 0) + 1;
   if (attempts >= voice.MAX_ATTEMPTS) return hangUp(res, say_('exhausted'));
-  return askForAccount(res, say_, call, attempts, say_('retry'));
+  return askForAccount(req, res, say_, call, attempts, say_('retry'));
 }
 
 /* --------------------------------------------------------------- lookups --- */
@@ -465,7 +492,7 @@ async function handle(req, res) {
         });
         return hangUp(res, say_('lockedOut'));
       }
-      return askForAccount(res, say_, call, 0, say_('greeting'));
+      return askForAccount(req, res, say_, call, 0, say_('greeting'));
     }
 
     const state = voice.open(req.query.state, call.id, process.env.BANK_ENCRYPTION_KEY);
@@ -475,13 +502,13 @@ async function handle(req, res) {
     const sealedCall = { id: state.callId, from: state.from || call.from, direction: call.direction };
 
     if (step === 'account') {
-      if (digits.length !== voice.ACCOUNT_LAST4) return wrongAnswer(res, say_, state, sealedCall);
-      return askForBirthday(res, say_, { ...state, last4: digits });
+      if (digits.length !== voice.ACCOUNT_LAST4) return wrongAnswer(req, res, say_, state, sealedCall);
+      return askForBirthday(req, res, say_, { ...state, last4: digits });
     }
 
     if (step === 'birthday') {
       const birthdays = voice.readBirthday(digits);
-      if (!birthdays.length) return wrongAnswer(res, say_, state, sealedCall);
+      if (!birthdays.length) return wrongAnswer(req, res, say_, state, sealedCall);
 
       // The digits are only a lockout key once both halves are in: keying four
       // digits and hanging up should not be able to set anyone's account aside.
@@ -498,7 +525,7 @@ async function handle(req, res) {
         return hangUp(res, say_('unavailable'));
       }
 
-      if (!matches.length) return wrongAnswer(res, say_, guessed, sealedCall);
+      if (!matches.length) return wrongAnswer(req, res, say_, guessed, sealedCall);
 
       /*
        * Which of these the line would actually read a balance out for: the
@@ -567,7 +594,7 @@ async function handle(req, res) {
       // it leaves the same row and sends the same alert either way.
       await onDisclosure(req, found, sealedCall);
 
-      const action = xmlEscape(nextUrl('more', { callId: sealedCall.id, from: sealedCall.from, attempts: 0, phase: 'more' }));
+      const action = xmlEscape(nextUrl(req, 'more', { callId: sealedCall.id, from: sealedCall.from, attempts: 0, phase: 'more' }));
       return texml(res, `${warning ? say(warning) : ''}${say(spoken)}`
         + `<Gather input="dtmf" numDigits="1" timeout="8" action="${action}" method="POST">`
         + `${say(say_('another'))}</Gather>`
@@ -575,7 +602,7 @@ async function handle(req, res) {
     }
 
     if (step === 'more') {
-      if (digits === '1') return askForAccount(res, say_, sealedCall, 0, '');
+      if (digits === '1') return askForAccount(req, res, say_, sealedCall, 0, '');
       return hangUp(res, say_('goodbye'));
     }
 
