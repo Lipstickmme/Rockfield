@@ -502,10 +502,20 @@ https://<your-domain>/api/telnyx/voice
    `GET /v2/texml/Accounts/{AccountSid}/Calls/{CallSid}`. A stranger who
    finds the webhook URL cannot invent a CallSid that Telnyx will vouch for.
 
-   It is one request per telephone call, not per keypress: the first
-   instruction request is verified, and every step after it carries sealed
-   state that only this application can read. That keeps the line quick,
-   which Telnyx asks for, without leaving the later steps open.
+   It is one request per telephone call, not per keypress, and it is made at
+   the **birthday step** - the request that would read a balance out - not on
+   the first request of a call. Telnyx documents Fetch a call as *eventually
+   consistent*, and the first instruction request arrives as the call begins,
+   before the call resource can be read: verifying there returns 404 and
+   turns away a genuine caller as an invented CallSid. That cost a round of
+   debugging, and the symptom was Telnyx playing "an application error has
+   occurred" to the caller.
+
+   The greeting and the request for an account number disclose nothing, so
+   there is nothing to protect on them. Somebody driving the line with an
+   invented CallSid hears the questions and is stopped before the answer.
+   Every other step is carried by sealed state only this application can
+   read, so the line stays quick, which Telnyx asks for.
 
    **Without both of those the line is closed** and every request is refused.
    This is deliberate: an endpoint that answers anything posted at it is a
@@ -516,6 +526,11 @@ https://<your-domain>/api/telnyx/voice
 
    `TELNYX_ACCOUNT_SID` is the `AccountSid` on any TeXML request, or from the
    portal. `TELNYX_API_KEY` is the same key the text-message codes use.
+
+   A caller never hears a carrier error: a refused request that carries a
+   CallSid is answered with the bank's own spoken "not available right now",
+   because a 401 makes Telnyx play *an application error has occurred*, which
+   sounds like the bank crashed and names nothing anybody can act on.
 
    If calls still fail, ring once and read the **`voice.refused`** row in the
    activity log, or `GET /api/telnyx/voice` in a browser: both say which check

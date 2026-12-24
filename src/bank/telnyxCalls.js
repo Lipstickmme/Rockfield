@@ -23,7 +23,7 @@
  */
 
 const BASE = () => String(process.env.TELNYX_TEXML_API_URL || 'https://api.telnyx.com/v2/texml').replace(/\/+$/, '');
-const TIMEOUT_MS = 4000;
+const TIMEOUT_MS = 3000;
 
 /** Whether the pieces needed to check a call are present. */
 function configured() {

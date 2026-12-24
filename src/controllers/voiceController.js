@@ -486,7 +486,9 @@ const REFUSAL_HELP = {
     + 'bearing on this: a correct one will not open the line.',
   call_not_found:
     'Telnyx does not recognise this CallSid on the configured account, so the request was not about a real call. '
-    + 'If real calls are being refused, check TELNYX_ACCOUNT_SID is the account the number belongs to.',
+    + 'If real calls are being refused, check TELNYX_ACCOUNT_SID is the account the number belongs to. Note that '
+    + 'Telnyx documents Fetch a call as eventually consistent, so this check is made at the birthday step rather '
+    + 'than on the first request of a call, which arrives before the call resource can be read.',
   api_key_rejected: 'Telnyx refused TELNYX_API_KEY. Check the key is current and has API access.',
   wrong_account: 'The AccountSid on the request is not TELNYX_ACCOUNT_SID.',
   verification_timed_out:
@@ -516,13 +518,28 @@ const REFUSAL_HELP = {
  *    refused rather than waved through on the TeXML path.
  *  - AccountSid must be ours, where we know what ours is. Cheap, and it turns
  *    away anything that simply found the URL.
- *  - The first instruction request of a call has its CallSid confirmed with
- *    Telnyx. A stranger cannot invent one that Telnyx will vouch for.
- *  - Later steps are authenticated by the sealed state this application
- *    issued and only it can read, so they cost no further round trip. Telnyx
- *    asks for low response times on a voice path, and one check per call
- *    rather than per keypress is how to give them that without leaving the
- *    later steps open.
+ *  - AccountSid must be ours, where we know what ours is.
+ *  - The CallSid is confirmed with Telnyx before anything is disclosed - at
+ *    the birthday step, the request that would read a balance out.
+ *  - Every other step is authenticated by the sealed state this application
+ *    issued and only it can read.
+ *
+ * Not on the first request, which is where this was and why a real call was
+ * refused. Telnyx documents Fetch a call as "eventually consistent", and the
+ * first instruction request arrives at the instant the call starts: the call
+ * resource is not readable yet, the fetch 404s, and a genuine caller is
+ * turned away as an invented CallSid. Verifying there is a race that the
+ * honest case loses.
+ *
+ * The birthday step is ten seconds and two keypresses later, which is ample
+ * for consistency, and it is the first request that could tell anybody
+ * anything. The greeting and the request for an account number disclose
+ * nothing, so there is nothing to protect there. Somebody driving the line
+ * with an invented CallSid hears the questions and is refused before the
+ * answer, which is the whole of what the check is for.
+ *
+ * The later "anything else" step needs no second round trip: its sealed
+ * state can only have been issued by a birthday step that already verified.
  */
 async function authenticate(req, step) {
   if (/^(1|true|yes|on)$/i.test(String(process.env.TELNYX_VOICE_ALLOW_UNSIGNED || ''))
@@ -542,7 +559,7 @@ async function authenticate(req, step) {
     return { ok: false, reason: 'wrong_account' };
   }
 
-  if (step !== 'start') return { ok: true, by: 'sealed_state' };
+  if (step !== 'birthday') return { ok: true, by: 'sealed_state' };
 
   if (!telnyxCalls.configured()) {
     return { ok: false, reason: 'call_verification_not_configured' };

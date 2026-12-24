@@ -85,6 +85,17 @@ const spoken = (texml) => [...texml.matchAll(/<Say[^>]*>([\s\S]*?)<\/Say>/g)]
   .replace(/&apos;/g, "'").replace(/&amp;/g, '&').replace(/&quot;/g, '"')
   .replace(/&lt;/g, '<').replace(/&gt;/g, '>');
 
+/** POST to a TeXML step the way Telnyx does: form-encoded, unsigned. */
+async function texml(base, url, fields) {
+  const target = url.startsWith('http') ? new URL(url) : new URL(url, base);
+  const res = await fetch(`${base}${target.pathname}${target.search}`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
+    body: new URLSearchParams(fields).toString(),
+  });
+  return { status: res.status, type: res.headers.get('content-type') || '', body: await res.text() };
+}
+
 /** The action URL out of a <Gather>. */
 function actionOf(texml) {
   const match = /action="([^"]+)"/.exec(texml);
@@ -146,25 +157,34 @@ function actionOf(texml) {
     const birthday = '0817';
     const wrongBirthday = '0101';
 
-    await check('an unverified call is told the line is unavailable, and reaches no account', async () => {
+    await check('an unverified call hears the questions but is refused before the answer', async () => {
       /*
-       * There is somebody on the telephone, so the bank says something. A 401
-       * makes Telnyx play its own "an application error has occurred", which
-       * sounds like the bank is broken and names nothing anybody can act on.
-       * Refusing the request and answering the call are different things: no
-       * balance goes anywhere either way.
+       * The greeting and the account question disclose nothing, so an
+       * unverified call is allowed to hear them - it has to be, because the
+       * first instruction request arrives before Telnyx can confirm the call
+       * exists. The refusal belongs at the step that would read a balance
+       * out, and that is where it is.
        */
-      const res = await call(base, '/api/telnyx/voice', { CallSid: 'c-unsigned', Direction: 'inbound' }, { signed: false });
-      assert.strictEqual(res.status, 200, res.body);
-      assert.match(spoken(res.body), /not available right now/i, 'the caller hears the bank, not the carrier');
-      assert.match(res.body, /<Hangup\/>/);
-      assert.doesNotMatch(spoken(res.body), /balance|dollars|account number/i, 'and is told nothing about anybody');
+      const first = await texml(base, '/api/telnyx/voice', { CallSid: 'c-unver', From: '+2348104942902', Direction: 'inbound' });
+      assert.strictEqual(first.status, 200, first.body);
+      assert.match(spoken(first.body), /last four digits/i, 'it is asked for the account');
+
+      const second = await texml(base, actionOf(first.body), { CallSid: 'c-unver', Digits: last4 });
+      assert.strictEqual(second.status, 200, second.body);
+      assert.match(spoken(second.body), /birthday|month|day/i, 'and for the birthday');
+
+      const third = await texml(base, actionOf(second.body), { CallSid: 'c-unver', Digits: birthday });
+      assert.strictEqual(third.status, 200, third.body);
+      assert.match(spoken(third.body), /not available right now/i, 'then the bank stops, in its own words');
+      assert.doesNotMatch(spoken(third.body), /dollars|balance/i, 'having said nothing about the money');
     });
 
-    await check('a request with no call on it still answers in plain words', async () => {
-      // Not a call: a scanner, or somebody pasting the URL. Nothing is
-      // listening, so the reason belongs in the response where it can be read.
-      const res = await call(base, '/api/telnyx/voice', { Direction: 'inbound' }, { signed: false });
+    await check('a step with no call on it answers in plain words, not in speech', async () => {
+      // Nothing is listening, so the reason belongs in the response where a
+      // delivery log can show it.
+      const first = await texml(base, '/api/telnyx/voice', { CallSid: 'c-nobody', Direction: 'inbound' });
+      const second = await texml(base, actionOf(first.body), { CallSid: 'c-nobody', Digits: last4 });
+      const res = await texml(base, actionOf(second.body), { Digits: birthday });
       assert.strictEqual(res.status, 401, res.body);
       assert.match(res.body, /unverified_request/);
       assert.doesNotMatch(res.body, /<Response>/, 'nothing is spoken to something that cannot hear');
@@ -421,41 +441,51 @@ function actionOf(texml) {
         assert.match(body, /<Gather input="dtmf" numDigits="4"/);
         assert.match(spoken(body), /last four digits of your account number/i);
 
+        /*
+         * Nothing was asked of Telnyx yet, and that is the point. Fetch a
+         * call is documented as eventually consistent and this request
+         * arrives as the call begins, so asking here 404s on a real call.
+         */
+        assert.strictEqual(seen.length, 0, 'the greeting waits on nothing');
+
+        const step2 = await texml(base, actionOf(body),
+          { AccountSid: good.AccountSid, CallSid: real, Digits: last4 });
+        assert.strictEqual(step2.status, 200, 'the keypress is taken');
+        assert.match(spoken(step2.body), /birthday|month|day/i);
+        assert.strictEqual(seen.length, 0, 'and still nothing is asked');
+
+        // The birthday step would read a balance out, so here it is asked.
+        const step3 = await texml(base, actionOf(step2.body),
+          { AccountSid: good.AccountSid, CallSid: real, Digits: birthday });
+        assert.strictEqual(step3.status, 200, 'the balance step is answered');
+        assert.match(spoken(step3.body), /dollars/i, 'and the balance is read');
+
         assert.strictEqual(seen.length, 1, 'the call was confirmed with Telnyx, once');
         assert.ok(seen[0].url.includes('/Accounts/8303f7ba-6e84-408b-8dff-4de745e6bd33/Calls/'),
           `asked about the call on the account, got ${seen[0].url}`);
         assert.strictEqual(seen[0].auth, 'Bearer KEY123', 'with the API key');
 
-        // The next step is not another round trip: the seal carries it.
-        const next = actionOf(body);
-        const step2 = await fetch(`${base}${new URL(next).pathname}${new URL(next).search}`, {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
-          body: new URLSearchParams({
-            AccountSid: '8303f7ba-6e84-408b-8dff-4de745e6bd33', CallSid: real, Digits: last4,
-          }).toString(),
-        });
-        assert.strictEqual(step2.status, 200, 'the keypress is taken');
-        assert.strictEqual(seen.length, 1, 'without asking Telnyx again');
-
-        // An invented call is refused, which is the whole protection.
-        const bad = await texmlPost({ ...good, CallSid: 'v3:invented', CallSidLegacy: 'v3:invented' });
-        assert.strictEqual(bad.status, 200, 'a CallSid Telnyx does not know is answered, not errored');
-        assert.match(spoken(await bad.text()), /not available right now/i,
-          'and told nothing, because it was never a call');
+        // An invented call gets the questions and then nothing, which is the
+        // whole protection: it is stopped before the answer, not before the
+        // greeting.
+        const b1 = await texmlPost({ ...good, CallSid: 'v3:invented', CallSidLegacy: 'v3:invented' });
+        const b1body = await b1.text();
+        const b2 = await texml(base, actionOf(b1body), { CallSid: 'v3:invented', Digits: last4 });
+        const b3 = await texml(base, actionOf(b2.body), { CallSid: 'v3:invented', Digits: birthday });
+        assert.strictEqual(b3.status, 200, 'a CallSid Telnyx does not know is answered, not errored');
+        assert.match(spoken(b3.body), /not available right now/i);
+        assert.doesNotMatch(spoken(b3.body), /dollars/i, 'and hears no balance');
 
         const wrong = await texmlPost({ ...good, AccountSid: 'somebody-else' });
-        assert.strictEqual(wrong.status, 200, 'and so is another account');
-        assert.match(spoken(await wrong.text()), /not available right now/i);
+        assert.strictEqual(wrong.status, 200, 'another account is answered too');
+        assert.match(spoken(await wrong.text()), /not available right now/i,
+          'but turned away at once, because the account is known to be wrong');
 
         // A later step naming the wrong account is refused too, seal or no seal.
-        const wrongLater = await fetch(`${base}${new URL(next).pathname}${new URL(next).search}`, {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
-          body: new URLSearchParams({ AccountSid: 'somebody-else', CallSid: real, Digits: last4 }).toString(),
-        });
+        const wrongLater = await texml(base, actionOf(body),
+          { AccountSid: 'somebody-else', CallSid: real, Digits: last4 });
         assert.strictEqual(wrongLater.status, 200, 'a continuation on another account is answered');
-        assert.match(spoken(await wrongLater.text()), /not available right now/i,
+        assert.match(spoken(wrongLater.body), /not available right now/i,
           'and gets no further than the first step would have');
       } finally {
         process.env.TELNYX_API_KEY = kept.key || '';
