@@ -430,6 +430,48 @@ function callFrom(req) {
  * closed without its secret. TELNYX_VOICE_ALLOW_UNSIGNED exists so the line can
  * be exercised from a laptop, and refuses to work anywhere that looks deployed.
  */
+/*
+ * Leave a durable note of why a call was turned away.
+ *
+ * A refused webhook is invisible from every side at once: the caller hears
+ * the provider's failure message, the 401 body goes to a delivery log behind
+ * a different login, and the server log is somewhere else again on a
+ * serverless host. Three places to look and no reason to expect any of them.
+ *
+ * The activity log is the one an operator already has open, it survives the
+ * instance that wrote it, and it is where the successful calls are recorded
+ * too - so a line that is refusing everything looks like what it is.
+ *
+ * Throttled to one a minute per instance. The endpoint is reachable by
+ * anybody, and a diagnostic that lets a stranger write unbounded rows is a
+ * way to bury the log rather than read it. What is written is the shape of
+ * the request, never its contents: no body, no key material, nothing of
+ * what was keyed in.
+ */
+let lastRefusalAt = 0;
+async function recordRefusal(req, reason) {
+  const now = Date.now();
+  if (now - lastRefusalAt < 60_000) return;
+  lastRefusalAt = now;
+  const has = (name) => Boolean(req.headers && req.headers[name]);
+  await audit.log({
+    action: 'voice.refused',
+    category: 'security',
+    severity: 'warning',
+    req,
+    channel: 'phone',
+    detail: `A call was refused before it reached the bank: ${reason}`,
+    meta: {
+      reason,
+      signatureHeader: has('telnyx-signature-ed25519'),
+      timestampHeader: has('telnyx-timestamp'),
+      publicKeySet: Boolean(String(process.env.TELNYX_PUBLIC_KEY || '').trim()),
+      bodyBytes: Buffer.isBuffer(req.rawBody) ? req.rawBody.length : 0,
+      reachedOn: String((req.headers && (req.headers['x-forwarded-host'] || req.headers.host)) || ''),
+    },
+  }).catch(() => {});
+}
+
 function checkSignature(req) {
   const key = process.env.TELNYX_PUBLIC_KEY || '';
   /*
@@ -464,6 +506,7 @@ async function handle(req, res) {
     const signature = checkSignature(req);
     if (!signature.ok) {
       console.warn('[rockfield] voice webhook rejected:', signature.reason);
+      await recordRefusal(req, signature.reason);
       // Not TeXML: nothing is on the telephone to hear it, and a provider's
       // delivery log is where this is actually read.
       return res.status(401).json({

@@ -350,6 +350,46 @@ function actionOf(texml) {
       assert.match(res.body, /<Gather/, 'one number being set aside does not close the line');
     });
 
+    await check('a refused call leaves a note saying why', async () => {
+      /*
+       * The whole point: a refused webhook is invisible from every side at
+       * once. This puts the reason where the successful calls already are.
+       */
+      /*
+       * The earlier unsigned-request test already produced one, and the
+       * throttle below means this minute gets no more - so the row to read
+       * is that one, which is the right thing to be asserting anyway.
+       */
+      const rows = await db.activity.find({ action: 'voice.refused' });
+      assert.ok(rows.length >= 1, 'an unsigned call left a note');
+      const row = rows[rows.length - 1];
+      assert.strictEqual(row.meta.reason, 'missing_signature_headers',
+        'and says which check turned it away');
+      assert.strictEqual(row.meta.signatureHeader, false, 'noting the header was simply absent');
+      assert.ok(row.meta.bodyBytes > 0, 'while the body did arrive, so the host is not the problem');
+      assert.ok(typeof row.meta.reachedOn === 'string', 'and which host it came in on');
+      // Nothing of the call itself, and nothing about the key.
+      const text = JSON.stringify(row);
+      assert.doesNotMatch(text, /[A-Za-z0-9+/]{40,}/, 'no key material or sealed state');
+
+      /*
+       * Throttled, so a stranger cannot bury the log in these. Asserted as
+       * "two together never both write" rather than against the window
+       * itself: the window is a minute, which is longer than this suite
+       * takes, so testing it by elapsed time would pass or fail on timing.
+       */
+      const start = (await db.activity.find({ action: 'voice.refused' })).length;
+      for (const id of ['c-ref2', 'c-ref3']) {
+        await fetch(`${base}/api/telnyx/voice`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
+          body: new URLSearchParams({ CallSid: id, From: '+2348104942902' }).toString(),
+        });
+      }
+      const after = (await db.activity.find({ action: 'voice.refused' })).length;
+      assert.ok(after - start <= 1, `two refusals together wrote ${after - start} rows, expected at most one`);
+    });
+
     await check('the callback follows the host Telnyx used, www or apex', async () => {
       /*
        * The case this exists for: the TeXML application posts to www, the
