@@ -1325,6 +1325,40 @@ async function withApp(env, fn) {
     console.log('  ok  staff see a customer account number, not only its last four');
   }
 
+  /*
+   * The console's sheet reaches the console only.
+   *
+   * It is 200-odd lines of overrides on the shared application CSS, and the
+   * thing that keeps it from touching a customer's banking is that every
+   * rule is scoped to body.rf-console and the sheet is linked on staff pages
+   * alone. Both halves are asserted, because either one failing on its own
+   * is silent: an unscoped rule repaints the customer app, and a missing
+   * link leaves the console half-themed.
+   */
+  {
+    const sheet = fs.readFileSync(`${ROOT}/public/css/console.css`, 'utf8');
+    const rules = sheet
+      .replace(/\/\*[\s\S]*?\*\//g, '')
+      .split('}')
+      .map((block) => block.split('{')[0].trim())
+      .filter((sel) => sel && !sel.startsWith('@'));
+    const unscoped = rules.filter((sel) => sel.split(',')
+      .some((one) => one.trim() && !one.trim().startsWith('body.rf-console')));
+    assert.deepStrictEqual(unscoped, [],
+      `every rule in console.css must be scoped to body.rf-console, or it repaints the customer app: ${unscoped.join(' | ')}`);
+
+    const staffPage = fs.readFileSync(`${ROOT}/public/admin.html`, 'utf8');
+    assert.match(staffPage, /class="rf-app rf-console"/, 'the console carries its own body class');
+    assert.match(staffPage, /css\/console\.css/, 'and loads its own sheet');
+    assert.match(staffPage, /rf_csrf/, 'and still carries the session gate');
+
+    const customerPage = fs.readFileSync(`${ROOT}/public/dashboard.html`, 'utf8');
+    assert.doesNotMatch(customerPage, /rf-console|console\.css/,
+      'and none of it reaches a customer');
+    assert.match(customerPage, /rf_csrf/, 'whose gate is also intact');
+    console.log(`  ok  all ${rules.length} console rules are scoped, and staff pages alone load them`);
+  }
+
   console.log('\nserver suite passed');
   process.exit(0);
 })().catch((err) => {

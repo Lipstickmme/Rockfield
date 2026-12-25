@@ -23,10 +23,10 @@
   <link rel="apple-touch-icon" href="/apple-touch-icon.png?v=8777044b" />
   <link rel="stylesheet" href="/css/fonts.css?v=7d6f53d9" />
   <link rel="stylesheet" href="/css/bank.css?v=b3a179bd" />
-  
+  <link rel="stylesheet" href="/css/console.css?v=f484f0df" />
   <script>(function(){var d=document.documentElement;if(!/(?:^|;\s*)rf_csrf=/.test(document.cookie)){d.className+=' rf-nosession';return;}d.className+=' rf-booting';})();</script>
 </head>
-<body class="rf-app">
+<body class="rf-app rf-console">
 
   <div class="rf-gate" id="rf-staff-gate">
     <div class="rf-gate-box">
@@ -99,7 +99,9 @@
 
     <aside class="rf-side is-staff" id="rf-side">
       <div class="rf-side-brand">
-        <img class="rf-mark" src="/assets/bank/logomark-dark.png?v=cf0217f4" alt="" width="26" height="28" />
+        <!-- The light mark: the console's rail is graphite, where the dark
+             one it used to carry was all but invisible. -->
+        <img class="rf-mark" src="/assets/bank/logomark-light.png?v=b5e319eb" alt="" width="26" height="28" />
         <span>
           <strong data-bank-short>Rockfield</strong>
           <small>Staff console</small>

@@ -225,7 +225,7 @@ function head({ title, description, noindex = false, styles = [], bodyClass, the
   <link rel="apple-touch-icon" href="/apple-touch-icon.png" />
   <link rel="stylesheet" href="/css/fonts.css" />
   <link rel="stylesheet" href="/css/bank.css" />
-  ${styles.map((href) => `<link rel="stylesheet" href="${href}" />`).join('\n  ')}${bodyClass === 'rf-app' ? `\n  ${inlineGate ? INLINE_GATE : GATE}` : ''}
+  ${styles.map((href) => `<link rel="stylesheet" href="${href}" />`).join('\n  ')}${String(bodyClass || '').split(/\s+/).includes('rf-app') ? `\n  ${inlineGate ? INLINE_GATE : GATE}` : ''}
 </head>
 <body class="${bodyClass}">`;
 }
@@ -336,7 +336,9 @@ function sidebar(active, staff = false) {
     return `
     <aside class="rf-side is-staff" id="rf-side">
       <div class="rf-side-brand">
-        <img class="rf-mark" src="/assets/bank/logomark-dark.png" alt="" width="26" height="28" />
+        <!-- The light mark: the console's rail is graphite, where the dark
+             one it used to carry was all but invisible. -->
+        <img class="rf-mark" src="/assets/bank/logomark-light.png" alt="" width="26" height="28" />
         <span>
           <strong data-bank-short>${BANK.shortName}</strong>
           <small>Staff console</small>
@@ -512,7 +514,17 @@ const staffGate = () => `
 
 function appPage({ title, description, heading, sub, active, content, extraScripts = [], actions = '', wide = false, staff = false, gate = false }) {
   return [
-    head({ title, description, noindex: true, bodyClass: 'rf-app', theme: 'light', inlineGate: gate }),
+    head({
+      title,
+      description,
+      noindex: true,
+      // The console is the same shell with its own sheet over it: graphite and
+      // teal instead of navy and brass, denser, flat. See public/css/console.css.
+      bodyClass: staff ? 'rf-app rf-console' : 'rf-app',
+      styles: staff ? ['/css/console.css'] : [],
+      theme: 'light',
+      inlineGate: gate,
+    }),
     gate ? staffGate() : '',
     `  <div class="rf-shell${staff ? ' is-staff' : ''}">`,
     sidebar(active, staff),

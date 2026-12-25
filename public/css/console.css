@@ -1,0 +1,291 @@
+/* =========================================================================
+   The staff console.
+
+   The console was the customer application with a different sidebar: same
+   navy, same soft 16px cards, same roomy spacing, same market ticker
+   sensibility. That is the wrong instrument. A customer opens their banking
+   a few times a week to read four numbers; a member of staff lives in this
+   screen for a shift, and wants rows, ids and state - as many as will fit,
+   each one legible at a glance, nothing moving.
+
+   So this sheet retunes the application shell into a tool. It is loaded only
+   on staff pages and scoped to body.rf-console throughout, so nothing here
+   can reach the customer app: every rule is an override of bank.css, no
+   class is renamed, and the markup and scripts are untouched.
+
+   Three decisions carry most of it:
+
+     Colour. Graphite and cool grey, with a teal accent - deliberately not the
+     bank's navy and brass. Staff should be able to tell at a glance, from a
+     thumbnail or a second monitor, whether they are looking at a customer's
+     money or at the controls for everybody's.
+
+     Geometry. Hairline borders and 5px corners in place of soft 16px cards
+     and two-light shadows. Shadows suggest things that lift and respond;
+     panels in a console are furniture and should sit still.
+
+     Density. Type down to 13px, rows at 7px, cards at 14px. The same screen
+     holds roughly half again as many rows, which is the whole point of the
+     view.
+   ========================================================================= */
+
+body.rf-console {
+  /* Ink and paper: neutral grey, no blue cast. The bank's paper is tinted
+     toward its brand; a console wants the data to be the only colour. */
+  --rf-ink: #14171c;
+  --rf-ink-2: #3b414b;
+  --rf-ink-3: #697181;
+  --rf-ink-4: #98a0ad;
+  --rf-paper: #eceef1;
+  --rf-surface: #ffffff;
+  --rf-surface-2: #f5f6f8;
+  --rf-surface-3: #e8eaee;
+  --rf-line: #d1d6de;
+  --rf-line-2: #e3e6eb;
+
+  /* The console's own accent. */
+  --rf-console-bg: #15181d;
+  --rf-console-bg-2: #1d2128;
+  --rf-accent: #0f766e;
+  --rf-accent-2: #14938a;
+  --rf-accent-soft: #dcf0ee;
+
+  --rf-radius: 5px;
+  --rf-radius-sm: 4px;
+  --rf-radius-lg: 7px;
+  --rf-shadow: none;
+  --rf-shadow-lg: 0 16px 40px -20px rgba(10, 14, 20, .45);
+  --rf-shadow-hover: none;
+
+  --rf-btn-face: var(--rf-accent);
+  --rf-btn-edge: var(--rf-accent);
+
+  --rf-sidebar: 230px;
+  background: var(--rf-paper);
+}
+
+/* ------------------------------------------------------------- the rail -- */
+
+body.rf-console .rf-side {
+  background: var(--rf-console-bg);
+  color: #c6ccd6;
+  border-right: 1px solid #0b0e12;
+}
+
+body.rf-console .rf-side-brand {
+  padding: 14px 16px;
+  border-bottom: 1px solid rgba(255, 255, 255, .07);
+}
+body.rf-console .rf-side-brand strong { font-size: 13.5px; letter-spacing: .005em; }
+
+/* "STAFF CONSOLE" was a caption under the wordmark. As a chip it is a state
+   indicator, which is what it actually is. */
+body.rf-console .rf-side-brand small {
+  display: inline-block;
+  margin-top: 5px;
+  padding: 2px 7px;
+  border-radius: 3px;
+  background: var(--rf-accent);
+  color: #ffffff;
+  font-size: 9px;
+  font-weight: 700;
+  letter-spacing: .13em;
+}
+
+body.rf-console .rf-nav { padding: 10px 8px; }
+body.rf-console .rf-nav-group { margin-bottom: 14px; }
+body.rf-console .rf-nav-group h6 {
+  padding: 0 8px 6px;
+  font-size: 9.5px;
+  letter-spacing: .15em;
+  color: #6f7887;
+}
+body.rf-console .rf-nav a {
+  padding: 6px 8px;
+  border-radius: 4px;
+  font-size: 13px;
+  gap: 9px;
+  color: #c6ccd6;
+}
+body.rf-console .rf-nav a svg { width: 15px; height: 15px; flex: 0 0 15px; opacity: .6; }
+body.rf-console .rf-nav a:hover { background: rgba(255, 255, 255, .06); color: #fff; }
+body.rf-console .rf-nav a:hover svg { opacity: .9; }
+
+/* The active row is marked on its edge rather than by a filled pill: in a
+   list this long a block of colour per section reads as clutter, and the
+   rail shows position without competing with the content. */
+body.rf-console .rf-nav a.is-active {
+  background: rgba(15, 118, 110, .16);
+  color: #ffffff;
+  box-shadow: inset 2px 0 0 var(--rf-accent-2);
+}
+body.rf-console .rf-nav a.is-active svg { opacity: 1; color: var(--rf-accent-2); }
+
+body.rf-console .rf-side-foot {
+  padding: 10px 12px;
+  border-top: 1px solid rgba(255, 255, 255, .07);
+  font-size: 11.5px;
+}
+
+/* ----------------------------------------------------------- the top bar -- */
+
+/* Flat and opaque. The frosted bar belongs over a page that scrolls content
+   under it; here it sat over tables and smeared their rules. */
+body.rf-console .rf-top {
+  background: var(--rf-surface);
+  border-bottom: 1px solid var(--rf-line);
+  padding: 9px 20px;
+  -webkit-backdrop-filter: none;
+  backdrop-filter: none;
+  box-shadow: inset 0 2px 0 var(--rf-accent);
+}
+body.rf-console .rf-top h1 {
+  font-size: 16px;
+  font-weight: 650;
+  letter-spacing: -.004em;
+}
+body.rf-console .rf-top .rf-top-sub { font-size: 11.5px; }
+
+body.rf-console .rf-content { padding: 16px 20px 56px; font-size: 13px; }
+
+/* ------------------------------------------------------------- surfaces -- */
+
+body.rf-console .rf-card {
+  border-radius: var(--rf-radius);
+  box-shadow: none;
+}
+body.rf-console .rf-card + .rf-card { margin-top: 12px; }
+body.rf-console .rf-card-head { padding: 10px 14px; }
+body.rf-console .rf-card-head h2,
+body.rf-console .rf-card-head h3 { font-size: 13px; letter-spacing: .005em; }
+
+/* Nothing in a console lifts under the cursor. A row that responds says so
+   by highlighting, not by moving: things that move are hard to click and
+   harder to read down a column. */
+body.rf-console .rf-card.interactive:hover,
+body.rf-console a.rf-card:hover { transform: none; box-shadow: none; border-color: var(--rf-ink-4); }
+
+body.rf-console .rf-label {
+  font-size: 9.5px;
+  letter-spacing: .14em;
+  color: var(--rf-ink-3);
+}
+
+/* --------------------------------------------------------------- tables -- */
+
+body.rf-console .rf-table { font-size: 13px; }
+body.rf-console .rf-table th {
+  padding: 7px 12px;
+  font-size: 9.5px;
+  letter-spacing: .12em;
+  background: var(--rf-surface-2);
+  border-bottom: 1px solid var(--rf-line);
+  position: sticky;
+  top: 0;
+  z-index: 2;
+}
+body.rf-console .rf-table td { padding: 7px 12px; }
+body.rf-console .rf-table tbody tr:nth-child(even) { background: #fafbfc; }
+body.rf-console .rf-table tbody tr.clickable:hover { background: var(--rf-accent-soft); }
+body.rf-console .rf-table .sub { font-size: 11px; }
+
+/* Anything that identifies a record is set in the monospace face, so ids,
+   account numbers and references line up down the column and a transposed
+   digit is visible rather than merely present. */
+body.rf-console .rf-table .rf-mono,
+body.rf-console .rf-mono { font-size: 12px; letter-spacing: -.01em; }
+
+body.rf-console .rf-list li { padding: 8px 14px; font-size: 13px; }
+
+/* -------------------------------------------------------------- controls -- */
+
+body.rf-console .rf-btn {
+  border-radius: 4px;
+  font-size: 12.5px;
+  padding: 6px 12px;
+  font-weight: 600;
+  box-shadow: none;
+}
+body.rf-console .rf-btn.sm { font-size: 11.5px; padding: 4px 9px; }
+body.rf-console .rf-btn:hover { transform: none; box-shadow: none; }
+
+body.rf-console .rf-input,
+body.rf-console .rf-select,
+body.rf-console .rf-textarea {
+  border-radius: 4px;
+  font-size: 13px;
+  padding: 6px 9px;
+}
+body.rf-console .rf-field label { font-size: 11.5px; }
+
+body.rf-console .rf-badge {
+  border-radius: 3px;
+  font-size: 10px;
+  letter-spacing: .04em;
+  padding: 2px 6px;
+}
+
+/* The figure tiles: a console reads these as a strip of counters, so they
+   lose the card treatment and keep only the number. */
+body.rf-console .rf-stat { padding: 10px 12px; }
+body.rf-console .rf-stat .k { font-size: 9.5px; letter-spacing: .13em; }
+body.rf-console .rf-stat .v { font-size: 19px; letter-spacing: -.01em; }
+body.rf-console .rf-stat .d { font-size: 11px; }
+
+@media (max-width: 900px) {
+  body.rf-console .rf-content { padding: 12px 14px 72px; }
+  body.rf-console .rf-top { padding: 8px 14px; }
+}
+
+/* ------------------------------------------------- undoing the light rail -- */
+
+/* bank.css turns the shell's dark sidebar white for the customer app and
+   repaints its type in ink to suit. The console takes the rail back to
+   graphite, so those colours have to come back too, or the wordmark and the
+   signed-in name are dark on near-black - present, and invisible. */
+
+body.rf-console .rf-side-brand { border-bottom: 1px solid rgba(255, 255, 255, .07); }
+body.rf-console .rf-side-brand strong { color: #f1f3f6; font-weight: 700; }
+body.rf-console .rf-side-foot { color: #8c95a3; border-top: 1px solid rgba(255, 255, 255, .07); }
+body.rf-console .rf-side-foot .rf-side-user strong { color: #f1f3f6; }
+body.rf-console .rf-nav-group h6 { color: #6f7887; font-weight: 700; }
+
+/* The ghost button in the rail is a white pill on black in the app's theme. */
+body.rf-console .rf-side-foot .rf-btn.ghost {
+  --btn-face: rgba(255, 255, 255, .06);
+  --btn-edge: rgba(255, 255, 255, .14);
+  --btn-ink: #dfe3e9;
+}
+body.rf-console .rf-side-foot .rf-btn.ghost:hover {
+  --btn-face: rgba(255, 255, 255, .12);
+  --btn-edge: rgba(255, 255, 255, .22);
+}
+
+/* --------------------------------------------------------- the accent --- */
+
+/* The app paints its buttons from --rf-blue directly rather than through the
+   button token, so the token override alone leaves the console's controls in
+   the bank's blue. Matched here selector for selector. */
+body.rf-console .rf-btn { border-radius: 4px; font-weight: 600; }
+body.rf-console .rf-btn:not(.ghost):not(.glass):not(.link):not(.light) {
+  --btn-face: var(--rf-accent);
+  --btn-edge: var(--rf-accent);
+}
+body.rf-console .rf-btn:not(.ghost):not(.glass):not(.link):not(.light):hover {
+  --btn-face: var(--rf-accent-2);
+  --btn-edge: var(--rf-accent-2);
+}
+body.rf-console .rf-btn.link { --btn-ink: var(--rf-accent); }
+body.rf-console .rf-btn:focus-visible { outline: 2px solid var(--rf-accent-2); outline-offset: 2px; }
+
+body.rf-console .rf-avatar { background: linear-gradient(150deg, #1aa094, #0b5a54); }
+body.rf-console .rf-nav a .rf-pip,
+body.rf-console .rf-pip { background: var(--rf-accent-2); color: #fff; }
+
+body.rf-console a { color: var(--rf-accent); }
+body.rf-console .rf-input:focus,
+body.rf-console .rf-select:focus,
+body.rf-console .rf-textarea:focus {
+  border-color: var(--rf-accent-2);
+  box-shadow: 0 0 0 3px rgba(15, 118, 110, .14);
+}
