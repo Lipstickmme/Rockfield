@@ -170,7 +170,11 @@
         newPassword: data.newPassword,
       });
       toast(`Password changed. ${result.signedOutSessions || 0} other device(s) signed out.`, 'ok');
-      setTimeout(() => { location.href = '/dashboard'; }, 800);
+      // The server says where this account belongs, as it does at sign-in.
+      // Hard-coding the dashboard here dropped administrators into the
+      // customer bank after a forced change.
+      const to = result.redirect || '/dashboard';
+      setTimeout(() => { location.href = to; }, 800);
     });
   }
 

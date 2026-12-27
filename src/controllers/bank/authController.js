@@ -293,7 +293,19 @@ const changePassword = asyncHandler(async (req, res) => {
     ],
     footNote: `If this was not you, ${contact.callFraud()} immediately.`,
   });
-  res.json({ status: 'ok', signedOutSessions: revoked });
+  /*
+   * Where to go next is the server's to say, as it is at sign-in.
+   *
+   * The page used to send everybody to /dashboard, so an administrator put
+   * through a forced change - a promoted account, or one a colleague reset -
+   * finished in the customer bank instead of the console. Same rule as the
+   * sign-in response, in one place, so the two cannot drift.
+   */
+  res.json({
+    status: 'ok',
+    signedOutSessions: revoked,
+    redirect: user.role === 'admin' ? '/admin' : '/dashboard',
+  });
 });
 
 /**

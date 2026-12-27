@@ -114,6 +114,47 @@ const dollars = (cents) => (cents / 100).toFixed(2);
       ok('sign-in: password, then an emailed code');
     }
 
+    /* ---- 2b. a changed password lands you at your own door ---- */
+    {
+      /*
+       * The page used to send everybody to /dashboard after a forced change,
+       * so an administrator - one promoted from a customer, or reset by a
+       * colleague - finished in the customer bank rather than the console.
+       * The server now says where each role belongs, as it does at sign-in.
+       */
+      // The seeded passwords contain the bank's own name, so the policy will
+      // not take them back through the API. The hashes are kept and written
+      // straight back at the end instead, leaving the suite as it found it.
+      const { db: store } = require(path.join(ROOT, 'src/bank/db'));
+      const hashOf = async (email) => (await store.users.find({ email })).map((u) => ({ id: u.id, hash: u.password_hash }))[0];
+      const demoWas = await hashOf('demo@rockfieldglobalfinance.com');
+      const adminWas = await hashOf('admin@rockfieldglobalfinance.com');
+
+      const changed = await customer.post('/api/bank/auth/password', {
+        currentPassword: 'Bedrock#Demo2026',
+        newPassword: 'Quartzite-Lantern-7741',
+      });
+      assert.strictEqual(changed.status, 200, changed.text);
+      assert.strictEqual(changed.body.redirect, '/dashboard', 'a customer goes to their banking');
+
+      const staffer = client(base);
+      const first = await staffer.post('/api/bank/auth/login', { email: 'admin@rockfieldglobalfinance.com', password: 'Rockfield#Admin2026' });
+      if (first.body.status === 'verification_required') {
+        await staffer.post('/api/bank/auth/verify', { email: 'admin@rockfieldglobalfinance.com', code: first.body.devCode });
+      }
+      const staffChanged = await staffer.post('/api/bank/auth/password', {
+        currentPassword: 'Rockfield#Admin2026',
+        newPassword: 'Basalt-Harbour-3318',
+      });
+      assert.strictEqual(staffChanged.status, 200, staffChanged.text);
+      assert.strictEqual(staffChanged.body.redirect, '/admin',
+        'and an administrator goes to the console, not into the customer bank');
+      ok('a changed password lands each role at its own door');
+
+      await store.users.update(demoWas.id, { password_hash: demoWas.hash });
+      await store.users.update(adminWas.id, { password_hash: adminWas.hash });
+    }
+
     /* ---- 3. the dashboard adds up ---- */
     let checking;
     let savings;
