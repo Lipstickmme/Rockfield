@@ -407,18 +407,29 @@ Email and webhook are independent; configure either or both.
 
 ## Step 9b: The automated telephone line (Telnyx)
 
-Optional. With it, a customer rings the bank's number, keys in **eight digits**
-- the last four of their account number, then the month and day of their
-birthday - and is read the balance of that account.
+Optional. With it, a customer rings the bank's number, chooses what they want
+from a two-key menu, keys in **eight digits** - the last four of their account
+number, then the month and day of their birthday - and hears the answer.
 
-**What the line will and will not do.** It reads a balance out and nothing
-else. It never names the customer, never says which half of an answer was
-wrong, and takes three tries before ending the call. Four wrong answers set
+**The menu.** Press **1** for the balance, **2** for the account's status. The
+choice is taken first so the caller knows what the line is for, but it changes
+nothing about proving who they are: both answers sit behind the same two
+questions, because a hold on an account is as much somebody's business as the
+figure is. A key that is on neither choice is asked again, and the call ends
+rather than looping.
+
+**What the line will and will not do.** It reads out a balance or a status,
+and nothing else. Pressing 1 names the account holder and then reads the
+figure; pressing 2 says whether anything is holding the account up and no
+figure at all. It never says which half of an answer was wrong, and takes
+three tries before ending the call. Four wrong answers set
 both the calling number and that account ending aside for half an hour, so
 hanging up and ringing back does not buy more guesses. Every balance it reads
 out writes an activity row and emails the customer to say it happened - the
 same treatment as a sign-in from a new device, because it is the same kind of
-event.
+event. A status read writes its own row, `voice.status_read`, but sends no
+email: no figure left the bank, and the usual answer is a hold the customer
+already knows about.
 
 **When eight digits fit more than one customer, it reads out nothing.** In a
 bank of any size, several accounts end in the same four digits and some of
@@ -432,11 +443,14 @@ not be helped.
 
 **Changing what it says.** Every word the line speaks is in the staff console
 under Settings, in *What the telephone line says* - the greeting, each
-question, the wrong-answer line, the sign-off, and one message for each state
-the bank can put an account into. It is read fresh on every call, so a change
+question, the menu, the line that names the account holder, the all-clear for
+a status, the wrong-answer line, the sign-off, and one message for each state
+the bank can put an account into - including the one a caller who presses 2
+hears on a restricted account. It is read fresh on every call, so a change
 is live on the next one with no deploy. Leave a box empty to go back to the
-wording that ships. Four placeholders are filled in as it speaks: `{bank}`,
-`{email}`, `{phone}` and `{last4}`.
+wording that ships. Five placeholders are filled in as it speaks: `{bank}`,
+`{email}`, `{phone}`, `{last4}` and `{name}`, the last of these only in the
+line that names the account holder.
 
 **When an account is stopped, the caller is told so.** A customer whose
 account is frozen, restricted, dormant, closed, suspended or not yet open

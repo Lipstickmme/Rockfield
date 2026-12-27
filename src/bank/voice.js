@@ -32,7 +32,11 @@ const MAX_ATTEMPTS = 3;
  */
 const ACCOUNT_LAST4 = 4;
 const BIRTHDAY_DIGITS = 4;
-const PHASES = ['account', 'birthday', 'more'];
+// The steps a sealed call may claim to be at. A state naming anything else is
+// refused outright, which is why a new step has to be added here as well as to
+// the handler - 'menu' was, and every call ended on "we could not follow that"
+// until it was.
+const PHASES = ['menu', 'account', 'birthday', 'more'];
 
 const ONES = [
   'zero', 'one', 'two', 'three', 'four', 'five', 'six', 'seven', 'eight', 'nine',

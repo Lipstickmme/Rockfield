@@ -202,8 +202,16 @@ const US_STATES = [
  * an account where the figure is not the answer to the caller's real problem.
  */
 const VOICE_MESSAGES = {
-  // The call opens with this, then the first question.
+  // The call opens with this, then the menu.
   greeting: 'Welcome to {bank}.',
+  /*
+   * The menu comes before the questions, so the caller knows what the line
+   * is for before being asked to prove who they are. Both choices are about
+   * one account and neither is read out until the caller has passed the same
+   * two questions: a status is as much somebody's business as a figure is.
+   */
+  menu: 'Press one for your account balance. Press two for your account status.',
+  menuRetry: 'Sorry. Press one for your account balance, or two for your account status.',
   askAccount: 'Please key in the last four digits of your account number.',
   askBirthday: 'Thank you. Now key in your date of birth as four digits: two for the month and two for the day.',
 
@@ -229,13 +237,23 @@ const VOICE_MESSAGES = {
   suspended: 'There is a hold on this account. Please speak to us and we will sort it out.',
   closed: 'This account is closed. If that is not what you expected, please speak to us.',
   frozen: 'This account is frozen, so nothing can move in or out of it until we lift that. Please speak to us about it.',
-  restricted: 'There is a restriction on this account. Please speak to us and we will sort it out.',
+  restricted: 'Transfers and deposits are restricted pending verification. Please visit your account-opening branch for assistance.',
   dormant: 'This account is dormant, so you will need to speak to us before using it again.',
   pending: 'This account is not open yet. Please speak to us if you were expecting it to be.',
 
+  /*
+   * Said before the figure. The name is what turns a number into somebody's
+   * balance for the person listening, and the caller has already proved who
+   * they are to hear it.
+   */
+  holder: 'Account holder: {name}.',
+  // Chosen from the menu when the account is in good order. A stopped
+  // account answers with its own message from the list above instead.
+  statusOk: 'This account is open and in good order. There is nothing holding it up.',
+
   // After the balance.
   another: 'For another account, press one. Otherwise you may hang up.',
-  goodbye: 'Thank you for banking with {bank}. Goodbye.',
+  goodbye: 'Thank you for calling {bank}. Goodbye.',
 
   // The call going wrong rather than the caller.
   silence: 'We did not hear anything. Goodbye.',

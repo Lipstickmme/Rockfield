@@ -20,6 +20,7 @@
  */
 
 const assert = require('assert');
+const { VOICE_MESSAGES } = require('../src/bank/constants');
 const crypto = require('crypto');
 const http = require('http');
 const fs = require('fs');
@@ -103,6 +104,15 @@ function actionOf(texml) {
   return match[1].replace(/&amp;/g, '&');
 }
 
+/**
+ * Press a menu choice and hand back the response that asks for the account
+ * digits. Every test that is not about the menu itself goes through this, so
+ * the questions they drive are the same ones they always drove.
+ */
+async function pastMenu(base, res, fields, choice = '1') {
+  return texml(base, actionOf(res.body), { ...fields, Digits: choice });
+}
+
 (async () => {
   /* ------------------------------------------------------ words, not digits -- */
 
@@ -167,9 +177,9 @@ function actionOf(texml) {
        */
       const first = await texml(base, '/api/telnyx/voice', { CallSid: 'c-unver', From: '+2348104942902', Direction: 'inbound' });
       assert.strictEqual(first.status, 200, first.body);
-      assert.match(spoken(first.body), /last four digits/i, 'it is asked for the account');
+      assert.match(spoken(first.body), /press one for your account balance/i, 'it hears the menu');
 
-      const second = await texml(base, actionOf(first.body), { CallSid: 'c-unver', Digits: last4 });
+      const second = await texml(base, actionOf((await pastMenu(base, first, { CallSid: 'c-unver' })).body), { CallSid: 'c-unver', Digits: last4 });
       assert.strictEqual(second.status, 200, second.body);
       assert.match(spoken(second.body), /birthday|month|day/i, 'and for the birthday');
 
@@ -183,7 +193,7 @@ function actionOf(texml) {
       // Nothing is listening, so the reason belongs in the response where a
       // delivery log can show it.
       const first = await texml(base, '/api/telnyx/voice', { CallSid: 'c-nobody', Direction: 'inbound' });
-      const second = await texml(base, actionOf(first.body), { CallSid: 'c-nobody', Digits: last4 });
+      const second = await texml(base, actionOf((await pastMenu(base, first, { CallSid: 'c-nobody' })).body), { CallSid: 'c-nobody', Digits: last4 });
       const res = await texml(base, actionOf(second.body), { Digits: birthday });
       assert.strictEqual(res.status, 401, res.body);
       assert.match(res.body, /unverified_request/);
@@ -204,12 +214,13 @@ function actionOf(texml) {
     });
 
     let accountStep;
-    await check('an inbound call is answered in TeXML and asks for the account number', async () => {
+    await check('an inbound call is answered in TeXML, offers the menu, then asks for the account', async () => {
       const res = await call(base, '/api/telnyx/voice', { CallSid: 'c-1', From: '+16145550101', Direction: 'inbound' });
       assert.strictEqual(res.status, 200);
       assert.match(res.type, /text\/xml/);
-      assert.match(res.body, /<Gather input="dtmf" numDigits="4"/);
-      assert.match(res.body, /last four digits of your account number/i);
+      assert.match(res.body, /<Gather input="dtmf" numDigits="1"/, 'the menu takes one key');
+      assert.match(spoken(res.body), /press one for your account balance/i);
+      assert.match(spoken(res.body), /press two for your account status/i);
       assert.match(res.body, /Rockfield/, 'the bank names itself, from settings');
       /*
        * The next step goes back to the host the call arrived on, which is
@@ -223,7 +234,11 @@ function actionOf(texml) {
         `the next step follows the host the call arrived on, got ${action}`);
       assert.ok(!action.startsWith('https://bank.test'),
         'and not the configured base URL, which may be a different host entirely');
-      accountStep = actionOf(res.body);
+      // Choosing a balance leads to the same two questions it always did.
+      const chosen = await call(base, actionOf(res.body), { CallSid: 'c-1', Digits: '1' });
+      assert.match(chosen.body, /<Gather input="dtmf" numDigits="4"/);
+      assert.match(spoken(chosen.body), /last four digits of your account number/i);
+      accountStep = actionOf(chosen.body);
     });
 
     let birthdayStep;
@@ -241,7 +256,17 @@ function actionOf(texml) {
       assert.match(res.body, new RegExp(voice.digitsToWords(last4)),
         'and says which account, by its last four');
       assert.doesNotMatch(spoken(res.body), /\d{4,}/, 'nothing is spoken as a bare number');
-      assert.doesNotMatch(spoken(res.body), new RegExp(customer.last_name || 'zzzz', 'i'), 'the customer is never named aloud');
+      /*
+       * The account holder is now named before the figure, at the bank's
+       * request. It is a disclosure, and a deliberate one: the caller has
+       * already keyed four digits of the account number and a birthday that
+       * matched exactly one customer, and the name is what tells them the
+       * figure is theirs. Nothing is said before those two answers.
+       */
+      assert.match(spoken(res.body), new RegExp(`account holder: ${customer.first_name} ${customer.last_name}`, 'i'),
+        'the account holder is named before the figure');
+      assert.ok(spoken(res.body).indexOf(customer.last_name) < spoken(res.body).indexOf('balance'),
+        'and named before it, not after');
       assert.match(res.body, /For another account, press one/);
     });
 
@@ -293,7 +318,7 @@ function actionOf(texml) {
 
       const before = (await db.activity.find({ action: 'voice.balance_read' })).length;
       const start = await call(base, '/api/telnyx/voice', { CallSid: 'c-8', From: '+16145550801', Direction: 'inbound' });
-      const entered = await call(base, actionOf(start.body), { CallSid: 'c-8', From: '+16145550801', Digits: last4 });
+      const entered = await call(base, actionOf((await pastMenu(base, start, { CallSid: 'c-8', From: '+16145550801' })).body), { CallSid: 'c-8', From: '+16145550801', Digits: last4 });
       const answered = await call(base, actionOf(entered.body), { CallSid: 'c-8', From: '+16145550801', Digits: birthday });
 
       assert.match(answered.body, /match more than one account/i, 'it says why, so a real customer knows to go elsewhere');
@@ -309,7 +334,7 @@ function actionOf(texml) {
         // above; it only picks between customers who already matched.
         await db.users.update(twin.id, { mobile: '+16145550801' });
         const start2 = await call(base, '/api/telnyx/voice', { CallSid: 'c-9', From: '+16145550801', Direction: 'inbound' });
-        const entered2 = await call(base, actionOf(start2.body), { CallSid: 'c-9', From: '+16145550801', Digits: last4 });
+        const entered2 = await call(base, actionOf((await pastMenu(base, start2, { CallSid: 'c-9', From: '+16145550801' })).body), { CallSid: 'c-9', From: '+16145550801', Digits: last4 });
         const answered2 = await call(base, actionOf(entered2.body), { CallSid: 'c-9', From: '+16145550801', Digits: birthday });
         assert.match(answered2.body, new RegExp(voice.moneyToWords(123400).replace(/[.*+?^${}()|[\]\\]/g, '\\$&')),
           'the balance read out is the one belonging to that telephone');
@@ -326,7 +351,7 @@ function actionOf(texml) {
         await db.accounts.update(twinAccount.id, { status: 'frozen' });
         const before = (await db.activity.find({ action: 'voice.balance_read' })).length;
         const start = await call(base, '/api/telnyx/voice', { CallSid: 'c-10', From: '+16145550902', Direction: 'inbound' });
-        const entered = await call(base, actionOf(start.body), { CallSid: 'c-10', From: '+16145550902', Digits: last4 });
+        const entered = await call(base, actionOf((await pastMenu(base, start, { CallSid: 'c-10', From: '+16145550902' })).body), { CallSid: 'c-10', From: '+16145550902', Digits: last4 });
         const said = (await call(base, actionOf(entered.body), { CallSid: 'c-10', From: '+16145550902', Digits: birthday })).body;
         assert.match(spoken(said), /match more than one account/i);
         assert.doesNotMatch(spoken(said), /dollars/);
@@ -336,7 +361,7 @@ function actionOf(texml) {
         // live account answers and the closed one is simply not in the way.
         await db.accounts.update(twinAccount.id, { status: 'closed' });
         const start2 = await call(base, '/api/telnyx/voice', { CallSid: 'c-11', From: '+16145550903', Direction: 'inbound' });
-        const entered2 = await call(base, actionOf(start2.body), { CallSid: 'c-11', From: '+16145550903', Digits: last4 });
+        const entered2 = await call(base, actionOf((await pastMenu(base, start2, { CallSid: 'c-11', From: '+16145550903' })).body), { CallSid: 'c-11', From: '+16145550903', Digits: last4 });
         const said2 = (await call(base, actionOf(entered2.body), { CallSid: 'c-11', From: '+16145550903', Digits: birthday })).body;
         assert.match(spoken(said2), /dollars/, 'the live account still answers');
       });
@@ -356,7 +381,7 @@ function actionOf(texml) {
       let said = await call(base, '/api/telnyx/voice', { CallSid: callId, From: from, Direction: 'inbound' });
       for (let attempt = 0; attempt < voice.MAX_ATTEMPTS; attempt += 1) {
         if (!/<Gather/.test(said.body)) break;
-        const entered = await call(base, actionOf(said.body), { CallSid: callId, From: from, Digits: tryAccount });
+        const entered = await call(base, actionOf((await pastMenu(base, said, { CallSid: callId, From: from })).body), { CallSid: callId, From: from, Digits: tryAccount });
         said = await call(base, actionOf(entered.body), { CallSid: callId, From: from, Digits: wrongBirthday });
       }
       return said.body;
@@ -438,8 +463,14 @@ function actionOf(texml) {
         assert.strictEqual(res.status, 200, 'an unsigned TeXML call is answered');
         const body = await res.text();
         assert.match(res.headers.get('content-type') || '', /text\/xml/);
-        assert.match(body, /<Gather input="dtmf" numDigits="4"/);
-        assert.match(spoken(body), /last four digits of your account number/i);
+        assert.match(body, /<Gather input="dtmf" numDigits="1"/, 'the menu comes first');
+        assert.match(spoken(body), /press one for your account balance/i);
+
+        // Choose a balance; the questions follow.
+        const menu = await texml(base, actionOf(body),
+          { AccountSid: good.AccountSid, CallSid: real, Digits: '1' });
+        assert.strictEqual(menu.status, 200, 'the menu key is taken');
+        assert.match(spoken(menu.body), /last four digits of your account number/i);
 
         /*
          * Nothing was asked of Telnyx yet, and that is the point. Fetch a
@@ -448,7 +479,7 @@ function actionOf(texml) {
          */
         assert.strictEqual(seen.length, 0, 'the greeting waits on nothing');
 
-        const step2 = await texml(base, actionOf(body),
+        const step2 = await texml(base, actionOf(menu.body),
           { AccountSid: good.AccountSid, CallSid: real, Digits: last4 });
         assert.strictEqual(step2.status, 200, 'the keypress is taken');
         assert.match(spoken(step2.body), /birthday|month|day/i);
@@ -470,7 +501,8 @@ function actionOf(texml) {
         // greeting.
         const b1 = await texmlPost({ ...good, CallSid: 'v3:invented', CallSidLegacy: 'v3:invented' });
         const b1body = await b1.text();
-        const b2 = await texml(base, actionOf(b1body), { CallSid: 'v3:invented', Digits: last4 });
+        const b1menu = await texml(base, actionOf(b1body), { CallSid: 'v3:invented', Digits: '1' });
+        const b2 = await texml(base, actionOf(b1menu.body), { CallSid: 'v3:invented', Digits: last4 });
         const b3 = await texml(base, actionOf(b2.body), { CallSid: 'v3:invented', Digits: birthday });
         assert.strictEqual(b3.status, 200, 'a CallSid Telnyx does not know is answered, not errored');
         assert.match(spoken(b3.body), /not available right now/i);
@@ -636,7 +668,7 @@ function actionOf(texml) {
        */
       const ask = async (id) => {
         const start = await call(base, '/api/telnyx/voice', { CallSid: id, From: '+16145550202', Direction: 'inbound' });
-        const entered = await call(base, actionOf(start.body), { CallSid: id, From: '+16145550202', Digits: last4 });
+        const entered = await call(base, actionOf((await pastMenu(base, start, { CallSid: id, From: '+16145550202' })).body), { CallSid: id, From: '+16145550202', Digits: last4 });
         return (await call(base, actionOf(entered.body), { CallSid: id, From: '+16145550202', Digits: birthday })).body;
       };
 
@@ -644,7 +676,13 @@ function actionOf(texml) {
       for (const state of ['restricted', 'closed']) {
         await db.accounts.update(account.id, { status: state });
         const said = spoken(await ask(`c-s-${state}`));
-        assert.match(said, /speak to us/i, `an account marked ${state} is told what is wrong`);
+        /*
+         * Against the shipped message for that state rather than a phrase
+         * copied out of it: the wording is the operator's to change, and an
+         * assertion that quotes it fails the next time they do.
+         */
+        assert.ok(said.includes(VOICE_MESSAGES[state]),
+          `an account marked ${state} is told what is wrong, in the words set for it`);
         assert.doesNotMatch(said, /dollars/, `and no balance is read out for a ${state} account`);
         assert.doesNotMatch(said, /did not match/i, 'and it is not called a wrong answer');
         assert.match(said, /Goodbye/, 'the call still signs off properly');
@@ -688,7 +726,7 @@ function actionOf(texml) {
       const alertsBefore = (await db.alerts.find({ user_id: customer.id, type: 'phone_balance' })).length;
       await db.accounts.update(account.id, { status: 'frozen' });
       const start = await call(base, '/api/telnyx/voice', { CallSid: 'c-d1', From: '+16145550606', Direction: 'inbound' });
-      const entered = await call(base, actionOf(start.body), { CallSid: 'c-d1', From: '+16145550606', Digits: last4 });
+      const entered = await call(base, actionOf((await pastMenu(base, start, { CallSid: 'c-d1', From: '+16145550606' })).body), { CallSid: 'c-d1', From: '+16145550606', Digits: last4 });
       await call(base, actionOf(entered.body), { CallSid: 'c-d1', From: '+16145550606', Digits: birthday });
       await db.accounts.update(account.id, { status: 'active' });
       assert.strictEqual((await db.activity.find({ action: 'voice.balance_read' })).length, before + 1,
@@ -701,7 +739,7 @@ function actionOf(texml) {
       const settingsLib = require(path.join(ROOT, 'src/bank/settings'));
       const ask = async (id) => {
         const start = await call(base, '/api/telnyx/voice', { CallSid: id, From: '+16145550707', Direction: 'inbound' });
-        const entered = await call(base, actionOf(start.body), { CallSid: id, From: '+16145550707', Digits: last4 });
+        const entered = await call(base, actionOf((await pastMenu(base, start, { CallSid: id, From: '+16145550707' })).body), { CallSid: id, From: '+16145550707', Digits: last4 });
         return spoken((await call(base, actionOf(entered.body), { CallSid: id, From: '+16145550707', Digits: birthday })).body);
       };
       try {
@@ -735,7 +773,7 @@ function actionOf(texml) {
         assert.match(start.body, /Rockfield/, 'and {bank} is still filled in');
 
         await db.accounts.update(account.id, { status: 'frozen' });
-        const entered = await call(base, actionOf(start.body), { CallSid: 'c-w1', From: '+16145550404', Digits: last4 });
+        const entered = await call(base, actionOf((await pastMenu(base, start, { CallSid: 'c-w1', From: '+16145550404' })).body), { CallSid: 'c-w1', From: '+16145550404', Digits: last4 });
         const said = (await call(base, actionOf(entered.body), { CallSid: 'c-w1', From: '+16145550404', Digits: birthday })).body;
         assert.match(said, new RegExp(`ending ${last4}`), '{last4} is filled in with what the caller keyed');
         assert.match(said, /@/, 'and {email} with the support address');
@@ -748,6 +786,45 @@ function actionOf(texml) {
       assert.match(back.body, /Welcome to/, 'clearing a message puts the default back');
     });
 
+    await check('pressing two reads the status and no figure at all', async () => {
+      /*
+       * The second choice answers the other question a caller rings with:
+       * whether the account works. It goes through the same two answers as
+       * the balance does - a hold is as much somebody's business as a figure
+       * - and then says nothing about the money, because nobody asked.
+       */
+      const start = await call(base, '/api/telnyx/voice', { CallSid: 'c-st', From: '+16145550777', Direction: 'inbound' });
+      const chosen = await call(base, actionOf(start.body), { CallSid: 'c-st', From: '+16145550777', Digits: '2' });
+      assert.match(spoken(chosen.body), /last four digits/i, 'the questions still come first');
+      const entered = await call(base, actionOf(chosen.body), { CallSid: 'c-st', From: '+16145550777', Digits: last4 });
+      const said = await call(base, actionOf(entered.body), { CallSid: 'c-st', From: '+16145550777', Digits: birthday });
+
+      assert.strictEqual(said.status, 200, said.body);
+      assert.match(spoken(said.body), /open and in good order/i, 'the status is read');
+      assert.doesNotMatch(spoken(said.body), /dollars|cents|balance/i, 'and not a penny of it');
+      assert.match(spoken(said.body), /thank you for calling/i, 'with the sign-off');
+
+      // It is a disclosure of a kind, so the operator can see it happened.
+      const rows = (await db.activity.find({ action: 'voice.status_read' })) || [];
+      assert.ok(rows.length >= 1, 'the status read leaves a row');
+    });
+
+    await check('a key that is on no menu is asked again, then the call ends', async () => {
+      const start = await call(base, '/api/telnyx/voice', { CallSid: 'c-m9', From: '+16145550778', Direction: 'inbound' });
+      let res = await call(base, actionOf(start.body), { CallSid: 'c-m9', From: '+16145550778', Digits: '9' });
+      assert.match(spoken(res.body), /press one for your account balance/i, 'the menu is offered again');
+      assert.doesNotMatch(spoken(res.body), /last four digits/i, 'and no question is asked yet');
+
+      // Keep pressing nothing useful and the line gives up rather than loop.
+      for (let i = 0; i < voice.MAX_ATTEMPTS; i += 1) {
+        const next = actionOf(res.body);
+        res = await call(base, next, { CallSid: 'c-m9', From: '+16145550778', Digits: '9' });
+        if (!/<Gather/.test(res.body)) break;
+      }
+      assert.doesNotMatch(res.body, /<Gather/, 'the call ends instead of asking for ever');
+      assert.match(res.body, /<Hangup\/>/);
+    });
+
     await check('digits guessed at from several numbers are set aside themselves', async () => {
       const target = last4;
       await callAndGuessWrong('c-5', '+16145550501', target);
@@ -756,7 +833,8 @@ function actionOf(texml) {
       // what is set aside now, not the caller.
       const start = await call(base, '/api/telnyx/voice', { CallSid: 'c-7', From: '+16145550503', Direction: 'inbound' });
       assert.match(start.body, /<Gather/, 'the caller is let in');
-      const entered = await call(base, actionOf(start.body), { CallSid: 'c-7', From: '+16145550503', Digits: target });
+      const entered = await call(base, actionOf((await pastMenu(base, start, { CallSid: 'c-7', From: '+16145550503' })).body),
+        { CallSid: 'c-7', From: '+16145550503', Digits: target });
       const answered = await call(base, actionOf(entered.body), { CallSid: 'c-7', From: '+16145550503', Digits: birthday });
       assert.match(answered.body, /set aside for your security/i, 'but the right answer is no longer taken');
       assert.doesNotMatch(answered.body, /dollars/);

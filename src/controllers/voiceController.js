@@ -246,12 +246,23 @@ async function bankName() {
   }
 }
 
-function askForAccount(req, res, say_, call, attempts, intro = '') {
+function offerMenu(req, res, say_, call, attempts, intro = '') {
+  texml(res, gather({
+    req,
+    say_,
+    step: 'menu',
+    state: { callId: call.id, from: call.from, attempts, phase: 'menu' },
+    digits: 1,
+    prompt: [intro, say_('menu')].filter(Boolean).join(' '),
+  }));
+}
+
+function askForAccount(req, res, say_, call, attempts, intro = '', want = 'balance') {
   texml(res, gather({
     req,
     say_,
     step: 'account',
-    state: { callId: call.id, from: call.from, attempts, phase: 'account' },
+    state: { callId: call.id, from: call.from, attempts, phase: 'account', want },
     digits: voice.ACCOUNT_LAST4,
     prompt: [intro, say_('askAccount')].filter(Boolean).join(' '),
   }));
@@ -644,7 +655,7 @@ async function handle(req, res) {
         });
         return hangUp(res, say_('lockedOut'));
       }
-      return askForAccount(req, res, say_, call, 0, say_('greeting'));
+      return offerMenu(req, res, say_, call, 0, say_('greeting'));
     }
 
     const state = voice.open(req.query.state, call.id, process.env.BANK_ENCRYPTION_KEY);
@@ -652,6 +663,21 @@ async function handle(req, res) {
     // The calling number travels sealed with the rest of the call, so a later
     // step cannot be made to look as if it came from somewhere else.
     const sealedCall = { id: state.callId, from: state.from || call.from, direction: call.direction };
+
+    /*
+     * The menu. One digit chooses what the call is for, and the questions
+     * follow either way: a status is as much somebody's business as a figure
+     * is, so both sit behind the same two answers.
+     */
+    if (step === 'menu') {
+      const want = digits === '2' ? 'status' : (digits === '1' ? 'balance' : '');
+      if (!want) {
+        const attempts = Number(state.attempts || 0) + 1;
+        if (attempts >= voice.MAX_ATTEMPTS) return hangUp(res, say_('lost'));
+        return offerMenu(req, res, say_, sealedCall, attempts, say_('menuRetry'));
+      }
+      return askForAccount(req, res, say_, sealedCall, 0, '', want);
+    }
 
     if (step === 'account') {
       if (digits.length !== voice.ACCOUNT_LAST4) return wrongAnswer(req, res, say_, state, sealedCall);
@@ -724,6 +750,21 @@ async function handle(req, res) {
       }
 
       const found = readable[0];
+      const want = state.want === 'status' ? 'status' : 'balance';
+
+      /*
+       * The status, when that is what was asked for. No figure: the caller
+       * chose to hear whether the account works, not what is in it, and a
+       * balance volunteered here would be a disclosure nobody asked for.
+       * A stopped account answers with its own message, which is the one the
+       * operator writes; anything in good order gets the plain all-clear.
+       */
+      if (want === 'status') {
+        if (found.blocked) await logBlocked(req, found, state.last4, sealedCall, false);
+        await onStatusRead(req, found, sealedCall);
+        const line = found.blocked ? say_(found.blocked, { last4: state.last4 }) : say_('statusOk');
+        return hangUp(res, `${line} ${say_('goodbye')}`);
+      }
 
       let spoken;
       try {
@@ -742,12 +783,16 @@ async function handle(req, res) {
       const warning = found.blocked ? say_(found.blocked, { last4: state.last4 }) : '';
       if (found.blocked) await logBlocked(req, found, state.last4, sealedCall, true);
 
+      // Whose balance this is, said before the figure.
+      const holder = holderName(found.user);
+      const named = holder ? say_('holder', { name: holder }) : '';
+
       // Reading it out is a disclosure whatever state the account is in, so
       // it leaves the same row and sends the same alert either way.
       await onDisclosure(req, found, sealedCall);
 
       const action = xmlEscape(nextUrl(req, 'more', { callId: sealedCall.id, from: sealedCall.from, attempts: 0, phase: 'more' }));
-      return texml(res, `${warning ? say(warning) : ''}${say(spoken)}`
+      return texml(res, `${warning ? say(warning) : ''}${named ? say(named) : ''}${say(spoken)}`
         + `<Gather input="dtmf" numDigits="1" timeout="8" action="${action}" method="POST">`
         + `${say(say_('another'))}</Gather>`
         + `${say(say_('goodbye'))}<Hangup/>`);
@@ -762,6 +807,39 @@ async function handle(req, res) {
   } catch (err) {
     console.error('[rockfield] voice handler failed:', err.message);
     return hangUp(res, say_('unavailable'));
+  }
+}
+
+/**
+ * The name to read before the figure. First and last only: the middle name is
+ * on the record but saying it aloud adds nothing a caller needs to recognise
+ * their own account by.
+ */
+function holderName(user) {
+  if (!user) return '';
+  return [user.first_name, user.last_name].filter(Boolean).join(' ').trim();
+}
+
+/**
+ * A status read out is recorded like a balance, because the caller passed the
+ * same two questions to hear it and the operator should be able to see that
+ * happen. It does not send the customer an email the way a balance does: no
+ * figure left the bank, and the usual answer here is the hold they already
+ * know about. Like the balance row, it is never allowed to fail the call.
+ */
+async function onStatusRead(req, { account, user }, call) {
+  const last4 = String(account.account_number || '').slice(-4);
+  try {
+    await audit.log({
+      action: 'voice.status_read', category: 'security', severity: 'notice', req,
+      userId: user.id,
+      actor: { id: user.id, email: user.email, role: 'system' },
+      channel: 'phone',
+      detail: `Status of account ending ${last4} read out to ${call.from || 'a withheld number'}`,
+      meta: { accountId: account.id, from: call.from || '', callId: call.id || '' },
+    });
+  } catch (err) {
+    console.warn('[rockfield] voice: status row failed:', err.message);
   }
 }
 
